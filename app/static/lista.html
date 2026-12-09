@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bolsa de Resíduos Industriais</title>
+<!--
+  Protótipo da Bolsa de Resíduos Industriais.
+
+  Este mesmo arquivo funciona de dois jeitos (constante FONTE abaixo):
+    "api"      -> servido pelo Flask (app/servidor.py), lê o banco completo
+    "estatico" -> lê arquivos dados/<UF>.json gerados por pipeline/p07_exportar_demo.py,
+                  para publicar uma demonstração sem servidor (só a visão de geradores,
+                  sem filtro de porte)
+
+  Duas visões:
+    Geradores   cada oferta (gerador x resíduo) e os compradores sugeridos
+    Compradores quem já recebe e recupera resíduo, e quais geradores poderiam fornecer
+
+  Organização do script:
+    1. Estado e utilitários
+    2. Camada de dados
+    3. Renderização
+    4. Eventos
+-->
+<style>
+  /* Tokens no padrão shadcn/ui (paleta zinc). Cor só onde carrega significado:
+     verde = já recuperado / comprador encontrado; âmbar = vai para aterro ou intermediário. */
+  :root{
+    --fundo:#FAFAFA; --superficie:#FFFFFF; --linha:#E4E4E7; --linha-forte:#D4D4D8;
+    --texto:#09090B; --suave:#71717A; --fraco:#A1A1AA;
+    --primario:#18181B; --primario-texto:#FAFAFA;
+    --mudo:#F4F4F5; --anel:#A1A1AA;
+    --ok:#047857; --ok-fundo:#ECFDF5; --ok-borda:#A7F3D0;
+    --aviso:#B45309; --aviso-fundo:#FFFBEB; --aviso-borda:#FDE68A;
+    --sombra:0 1px 2px 0 rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --fundo:#09090B; --superficie:#0F0F11; --linha:#27272A; --linha-forte:#3F3F46;
+      --texto:#FAFAFA; --suave:#A1A1AA; --fraco:#71717A;
+      --primario:#FAFAFA; --primario-texto:#18181B;
+      --mudo:#1C1C1F; --anel:#52525B;
+      --ok:#34D399; --ok-fundo:rgba(16,185,129,.12); --ok-borda:rgba(52,211,153,.3);
+      --aviso:#FBBF24; --aviso-fundo:rgba(245,158,11,.12); --aviso-borda:rgba(251,191,36,.3);
+      --sombra:0 1px 2px 0 rgba(0,0,0,.4); color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --fundo:#09090B; --superficie:#0F0F11; --linha:#27272A; --linha-forte:#3F3F46;
+    --texto:#FAFAFA; --suave:#A1A1AA; --fraco:#71717A;
+    --primario:#FAFAFA; --primario-texto:#18181B;
+    --mudo:#1C1C1F; --anel:#52525B;
+    --ok:#34D399; --ok-fundo:rgba(16,185,129,.12); --ok-borda:rgba(52,211,153,.3);
+    --aviso:#FBBF24; --aviso-fundo:rgba(245,158,11,.12); --aviso-borda:rgba(251,191,36,.3);
+    --sombra:0 1px 2px 0 rgba(0,0,0,.4); color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--fundo);color:var(--texto);
+       font:14px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+       font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit}
+  :focus-visible{outline:2px solid var(--anel);outline-offset:2px}
+  .pagina{max-width:1320px;margin:0 auto;padding:24px 16px 48px}
+
+  /* Cabeçalho e abas (Tabs) */
+  header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:20px}
+  h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.025em}
+  .sub{color:var(--suave);font-size:14px;margin-top:2px}
+  .abas{display:inline-flex;height:36px;align-items:center;background:var(--mudo);border-radius:8px;padding:3px}
+  .abas button{border:0;background:transparent;height:100%;padding:0 14px;border-radius:6px;cursor:pointer;
+               color:var(--suave);font-weight:500;font-size:14px}
+  .abas button[aria-selected="true"]{background:var(--superficie);color:var(--texto);box-shadow:var(--sombra)}
+
+  /* Filtros (Card + Select) */
+  .filtros{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:16px;background:var(--superficie);
+           border:1px solid var(--linha);border-radius:12px;box-shadow:var(--sombra)}
+  .filtros label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--texto);font-weight:500;min-width:0}
+  select{font:inherit;font-size:14px;height:36px;padding:0 10px;border:1px solid var(--linha);border-radius:6px;
+         background:var(--superficie);color:var(--texto);min-width:150px;max-width:100%;box-shadow:var(--sombra)}
+  select:disabled{opacity:.6}
+  .f-res select{min-width:280px;max-width:380px}
+  .chk{flex-direction:row!important;align-items:center;gap:8px!important;font-weight:400!important;
+       height:36px;cursor:pointer}
+  .chk input{width:16px;height:16px;accent-color:var(--primario);margin:0}
+
+  /* Indicadores (Cards) */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+  .kpi{background:var(--superficie);border:1px solid var(--linha);border-radius:12px;padding:14px 16px;box-shadow:var(--sombra)}
+  .kpi span{display:block;font-size:13px;color:var(--suave);font-weight:500}
+  .kpi b{display:block;font-size:24px;font-weight:600;margin-top:4px;letter-spacing:-.025em}
+  .kpi.destaque b{color:var(--ok)}
+  @media (max-width:600px){
+    .filtros{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .filtros select,.f-res select{min-width:0;width:100%;max-width:none}
+    .f-res,.chk{grid-column:1 / -1}
+    .kpis{grid-template-columns:1fr 1fr;gap:8px}
+    .kpi:last-child:nth-child(odd){grid-column:1 / -1}
+    .kpi b{font-size:20px}
+  }
+
+  /* Corpo: lista + detalhe */
+  .corpo{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:16px;align-items:start}
+  @media (max-width:900px){.corpo{grid-template-columns:1fr}}
+  .painel{background:var(--superficie);border:1px solid var(--linha);border-radius:12px;min-width:0;
+          box-shadow:var(--sombra);overflow:hidden}
+  .painel-topo{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;
+               padding:16px;border-bottom:1px solid var(--linha)}
+  .painel-topo h2{font-size:16px;margin:0;font-weight:600;letter-spacing:-.01em}
+  .painel-topo .meta{font-size:13px;color:var(--suave)}
+  .detalhe{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+  @media (max-width:900px){.detalhe{position:static;max-height:none}}
+
+  /* Linhas da lista */
+  .linha{display:block;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--linha);
+         padding:12px 16px;cursor:pointer;box-shadow:inset 3px 0 0 transparent}
+  .linha:last-child{border-bottom:0}
+  .linha:hover{background:var(--mudo)}
+  .linha.sel{background:var(--mudo);box-shadow:inset 3px 0 0 var(--primario)}
+  .l1,.l2{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+  .l1 .t{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .l1 .v{font-weight:600;white-space:nowrap}
+  .l2{font-size:13px;color:var(--suave);margin-top:2px}
+  .l2 .q{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .l2 .a{white-space:nowrap;color:var(--fraco)}
+  .cod-res{font-variant-numeric:tabular-nums;color:var(--suave);font-weight:500}
+
+  /* Badges */
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{display:inline-flex;align-items:center;font-size:12px;font-weight:500;line-height:18px;padding:0 8px;
+        border-radius:6px;border:1px solid var(--linha);color:var(--suave);background:transparent;white-space:nowrap}
+  .chip.aviso{background:var(--aviso-fundo);color:var(--aviso);border-color:var(--aviso-borda)}
+  .chip.ok{background:var(--ok-fundo);color:var(--ok);border-color:var(--ok-borda)}
+  .chip.forte{background:var(--primario);color:var(--primario-texto);border-color:transparent;font-weight:600}
+  .mais{display:block;margin:12px auto 16px;height:36px;padding:0 16px;border:1px solid var(--linha);border-radius:6px;
+        background:var(--superficie);cursor:pointer;font-weight:500;box-shadow:var(--sombra)}
+  .mais:hover{background:var(--mudo)}
+  .vazio{color:var(--suave);padding:32px 16px;text-align:center}
+
+  /* Detalhe */
+  .det{padding:20px}
+  .eyebrow{font-size:12px;color:var(--suave);font-weight:500}
+  .det h2{font-size:18px;margin:4px 0 2px;line-height:1.3;font-weight:600;letter-spacing:-.015em}
+  .det .cod{font-size:13px;color:var(--suave)}
+  dl.fatos{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin:16px 0 0;font-size:14px;
+           padding-top:16px;border-top:1px solid var(--linha)}
+  dl.fatos dt{color:var(--suave)} dl.fatos dd{margin:0;min-width:0;overflow-wrap:anywhere}
+  .det h3{font-size:15px;margin:28px 0 2px;font-weight:600}
+  .det .exp{font-size:13px;color:var(--suave);margin-bottom:8px}
+  ol.sugs{list-style:none;margin:0;padding:0}
+  .sug{display:grid;grid-template-columns:28px 1fr auto;gap:2px 10px;padding:14px 0;border-top:1px solid var(--linha)}
+  .sug .n{grid-row:span 4;width:24px;height:24px;border-radius:6px;border:1px solid var(--linha);color:var(--suave);
+          font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
+  .sug .nome{font-weight:600;min-width:0}
+  .sug .km{font-weight:600;white-space:nowrap;text-align:right}
+  .sug .info{grid-column:2 / 4;font-size:13px;color:var(--suave)}
+  .sug .contato{grid-column:2 / 4;font-size:13px}
+  .sug .chips{grid-column:2 / 4;margin-top:4px}
+  .simples{font-size:13px;padding:8px 0;border-top:1px solid var(--linha);display:flex;justify-content:space-between;gap:10px}
+  .simples span:last-child{color:var(--suave);white-space:nowrap}
+  .rodape{font-size:13px;color:var(--suave);margin-top:24px;max-width:900px}
+</style>
+</head>
+<body>
+<div class="pagina">
+  <header>
+    <div>
+      <h1>Bolsa de Resíduos Industriais</h1>
+      <div class="sub">Quem gera cada resíduo e quem já o usa como insumo, com dados públicos do Ibama e da Receita Federal</div>
+    </div>
+    <div class="abas" role="tablist" id="abas">
+      <button role="tab" aria-selected="true" data-visao="geradores">Geradores</button>
+      <button role="tab" aria-selected="false" data-visao="compradores">Compradores</button>
+    </div>
+  </header>
+
+  <form class="filtros" id="filtros" onsubmit="return false">
+    <label>Estado <select id="f-uf"></select></label>
+    <label>Município <select id="f-mun"><option value="">Todos</option></select></label>
+    <label class="f-res">Resíduo <select id="f-res"><option value="">Todos</option></select></label>
+    <label id="l-porte">Porte <select id="f-porte">
+      <option value="">Todos</option>
+      <option value="pequeno">Micro e pequeno</option>
+      <option value="grande">Médio e grande</option>
+    </select></label>
+    <label class="chk" id="l-disp"><input type="checkbox" id="f-disp"> Só o que hoje vai para aterro ou incineração</label>
+  </form>
+
+  <section class="kpis" id="kpis" aria-live="polite"></section>
+
+  <div class="corpo">
+    <section class="painel">
+      <div class="painel-topo"><h2 id="t-lista"></h2><span class="meta" id="m-lista"></span></div>
+      <div id="lista"></div>
+      <button class="mais" id="mais" type="button" hidden>Carregar mais</button>
+    </section>
+    <aside class="painel detalhe" id="detalhe"></aside>
+  </div>
+
+  <p class="rodape" id="rodape"></p>
+</div>
+
+<script>
+// ===========================================================================
+// 1. Estado e utilitários
+// ===========================================================================
+const FONTE = "api";            // "api" (Flask) ou "estatico" (arquivos JSON)
+const estado = { visao: "geradores", uf: "PR", municipio: "", residuo: "", porte: "",
+                 soDisposicao: false, pagina: 1, ufs: ["PR"], ufsComprador: ["PR"] };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = (v, casas = 0) => v == null ? "—" :
+  Number(v).toLocaleString("pt-BR", {maximumFractionDigits: casas});
+const cnpjFmt = c => c && c.length === 14 ?
+  `${c.slice(0,2)}.${c.slice(2,5)}.${c.slice(5,8)}/${c.slice(8,12)}-${c.slice(12)}` : (c || "");
+// Nomes da Receita/Ibama vêm em maiúsculas: "Industria e Comercio de Alimentos LTDA"
+const MINUSC = new Set(["de", "da", "do", "das", "dos", "e", "em", "para", "com"]);
+const SIGLAS = new Set(["ltda", "s/a", "sa", "me", "epp", "eireli", "spe", "s.a.", "s.a", "pr", "sc", "sp", "ms", "cia"]);
+const titulo = s => String(s ?? "").toLowerCase().split(" ").map((p, i) =>
+  SIGLAS.has(p) ? p.toUpperCase() : (i > 0 && MINUSC.has(p)) ? p :
+  p.replace(/(^|[/(-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())).join(" ");
+// Resíduo sempre como "código - descrição" (ex.: 020204 - Lodos do tratamento local de efluentes)
+const residuoTxt = (cod, desc) => `${cod} - ${desc}`;
+const residuoHtml = (cod, desc) => `<span class="cod-res">${esc(cod)}</span> - ${esc(desc)}`;
+const plural = (n, um, varios) => `${num(n)} ${Number(n) === 1 ? um : varios}`;
+
+// Operações de destinação (Convenção de Basileia, usadas pelo Ibama), em palavras
+const OPER = {
+  R1: "combustível ou energia", R2: "regeneração de solventes", R3: "reciclagem de orgânicos",
+  R4: "reciclagem de metais", R5: "reciclagem de inorgânicos", R6: "regeneração de ácidos e bases",
+  R7: "recuperação de componentes", R8: "recuperação de catalisadores", R9: "re-refino de óleo",
+  R10: "aplicação no solo (agricultura)", R11: "uso de materiais de R1 a R10", R12: "intercâmbio (repasse)",
+};
+const comoUsa = ops => [...new Set(String(ops || "").split(",").filter(o => OPER[o]))]
+  .map(o => `${OPER[o]} (${o})`).join(", ") || "—";
+const PORTE = { Micro: "Micro", Pequeno: "Pequeno porte", Demais: "Médio/grande", "Não informado": "" };
+const chipPorte = p => p && PORTE[p] ? `<span class="chip">${PORTE[p]}</span>` : "";
+const chipDestino = d => d === "disposicao" ? `<span class="chip aviso">vai para aterro ou incineração</span>` :
+                         d === "recuperacao" ? `<span class="chip ok">já é recuperado</span>` :
+                         `<span class="chip">destino atual não informado</span>`;
+const km = v => v == null ? "" : `${num(v)} km`;
+// Volume: toneladas quando é massa; senão a quantidade na unidade declarada (L, un)
+const volume = (t, qtd, un) => t > 0 ? `${num(t, 1)} t` :
+  (qtd > 0 && un && un !== "kg" && un !== "t") ? `${num(qtd)} ${esc(un)}` : "";
+const contato = x => {
+  if (!x) return "";
+  const partes = [x.telefone1, x.email && x.email.toLowerCase()].filter(Boolean).map(esc);
+  return partes.length ? partes.join(" · ") : `<span style="color:var(--fraco)">sem contato liberado${x.contato_omitido ? " (" + esc(x.contato_omitido) + ")" : ""}</span>`;
+};
+
+// Cada área guarda um contador: só a resposta do pedido mais recente é desenhada
+// (antes, respostas fora de ordem sobrescreviam o filtro atual).
+const vez = {};
+const ultimo = area => { const n = (vez[area] || 0) + 1; vez[area] = n; return () => vez[area] === n; };
+
+// ===========================================================================
+// 2. Camada de dados
+// ===========================================================================
+const api = {
+  get: (rota, params = {}) => fetch(rota + "?" + new URLSearchParams(params)).then(r => r.json()),
+  filtros: () => ({ uf: estado.uf, municipio: estado.municipio, residuo: estado.residuo,
+                    porte: estado.porte, so_disposicao: estado.soDisposicao ? 1 : 0 }),
+  config()      { return this.get("/api/config"); },
+  resumo()      { return this.get("/api/resumo", this.filtros()); },
+  municipios()  { return this.get("/api/municipios", {uf: estado.uf, tipo: estado.visao === "compradores" ? "comprador" : ""}); },
+  residuos()    { return this.get("/api/residuos", {uf: estado.uf, tipo: estado.visao === "compradores" ? "comprador" : ""}); },
+  ofertas()     { return this.get("/api/ofertas", {...this.filtros(), pagina: estado.pagina}); },
+  oferta(c, r)  { return this.get(`/api/oferta/${c}/${r}`); },
+  compradores() { return this.get("/api/compradores", {...this.filtros(), pagina: estado.pagina}); },
+  comprador(c)  { return this.get(`/api/comprador/${c}`); },
+};
+
+// Modo estático: dados/<UF>.json, filtrados no navegador (sem porte nem compradores)
+const estatico = {
+  cache: {},
+  async config() { return { ufs: ["PR"], ufs_comprador: ["PR"], tem_empresas: true }; },
+  async base() {
+    if (!this.cache[estado.uf])
+      this.cache[estado.uf] = await fetch(`dados/${estado.uf}.json`).then(r => r.json());
+    return this.cache[estado.uf];
+  },
+  async filtradas() {
+    const b = await this.base();
+    return b.ofertas.filter(o =>
+      (!estado.municipio || o.municipio === estado.municipio) &&
+      (!estado.residuo || o.cod_residuo === estado.residuo) &&
+      (!estado.soDisposicao || o.destino_atual === "disposicao"));
+  },
+  async resumo() {
+    const b = await this.base(), l = await this.filtradas();
+    return { ofertas: l.length, geradores: new Set(l.map(o => o.cnpj)).size,
+      vao_para_disposicao: l.filter(o => o.destino_atual === "disposicao").length,
+      com_comprador: l.filter(o => o.sugestoes.length).length,
+      compradores: b.n_recuperadores, demo: b.total_ofertas_estado };
+  },
+  async municipios() { return (await this.base()).municipios; },
+  async residuos() {
+    return Object.entries((await this.base()).residuos).map(([cod, d]) => ({cod_residuo: cod, descricao: d}));
+  },
+  async ofertas() {
+    const l = await this.filtradas(), ini = (estado.pagina - 1) * 50;
+    return l.slice(ini, ini + 50).map(o => ({...o, n_compradores: o.sugestoes.length}));
+  },
+  async oferta(c, r) {
+    const b = await this.base(), o = b.ofertas.find(x => x.cnpj === c && x.cod_residuo === r);
+    return { oferta: o, gerador: o.gerador || null, sugestoes: o.sugestoes,
+             transportadores: [...b.transportadores]
+               .sort((x, y) => (y.municipio === o.municipio) - (x.municipio === o.municipio)).slice(0, 5) };
+  },
+};
+const dados = FONTE === "api" ? api : estatico;
+
+// ===========================================================================
+// 3. Renderização
+// ===========================================================================
+function kpis(lista) {
+  $("kpis").innerHTML = lista.map(([rot, v, cls]) =>
+    `<div class="kpi ${cls || ""}"><span>${rot}</span><b>${v}</b></div>`).join("");
+}
+
+async function desenharResumo() {
+  const atual = ultimo("resumo");
+  const r = await dados.resumo();
+  if (!atual()) return;
+  if (estado.visao === "geradores") {
+    kpis([["Ofertas (gerador × resíduo)", num(r.ofertas)], ["Empresas geradoras", num(r.geradores)],
+          ["Com comprador sugerido", num(r.com_comprador), "destaque"],
+          ["Hoje vão para aterro ou incineração", num(r.vao_para_disposicao)],
+          ["Compradores no estado", num(r.compradores)]]);
+  } else {
+    kpis([["Compradores com estes filtros", num(r.compradores), "destaque"]]);
+  }
+}
+
+function linhaOferta(o) {
+  const vol = volume(o.toneladas, o.qtd_ano_ultimo, o.unidade) || "volume a confirmar";
+  const comp = o.n_compradores ? `<span class="chip forte">${plural(o.n_compradores, "comprador", "compradores")}</span>`
+                               : `<span class="chip">sem comprador sugerido</span>`;
+  return `<button type="button" class="linha" data-cnpj="${esc(o.cnpj)}" data-res="${esc(o.cod_residuo)}">
+    <div class="l1"><span class="t">${residuoHtml(o.cod_residuo, o.residuo)}</span><span class="v">${vol}</span></div>
+    <div class="l2"><span class="q">${esc(titulo(o.razao_social))} · ${esc(titulo(o.municipio))}</span><span class="a">${o.ano_ultimo}</span></div>
+    <div class="chips">${comp}${chipDestino(o.destino_atual)}${chipPorte(o.porte)}${o.perigoso ? '<span class="chip">perigoso</span>' : ""}</div>
+  </button>`;
+}
+
+function linhaComprador(c) {
+  return `<button type="button" class="linha" data-cnpj="${esc(c.cnpj)}">
+    <div class="l1"><span class="t">${esc(titulo(c.razao_social))}</span><span class="v">${plural(c.n_sugestoes, "sugestão", "sugestões")}</span></div>
+    <div class="l2"><span class="q">${esc(titulo(c.municipio))}/${esc(c.uf)} · recupera ${plural(c.n_residuos, "resíduo", "resíduos")} de ${plural(c.n_geradores, "gerador", "geradores")}</span></div>
+    <div class="chips">${chipPorte(c.porte)}${c.intermediario ? '<span class="chip aviso">intermediário (R12)</span>' : ""}</div>
+  </button>`;
+}
+
+async function desenharLista(acrescentar = false) {
+  const atual = ultimo("lista");
+  const g = estado.visao === "geradores";
+  const itens = await (g ? dados.ofertas() : dados.compradores());
+  if (!atual()) return;
+  const html = itens.map(g ? linhaOferta : linhaComprador).join("");
+  $("t-lista").textContent = g ? "Ofertas de resíduo" : "Compradores";
+  $("m-lista").textContent = g ? "Primeiro: com comprador e indo para aterro; depois por volume"
+                               : "Quem já recebe e recupera resíduo (Ibama), por número de sugestões; intermediários por último";
+  if (acrescentar) $("lista").insertAdjacentHTML("beforeend", html);
+  else $("lista").innerHTML = html || `<div class="vazio">Nada com esses filtros.</div>`;
+  $("mais").hidden = itens.length < 50;
+}
+
+function detalheVazio() {
+  $("detalhe").innerHTML = `<div class="vazio">${estado.visao === "geradores"
+    ? "Escolha uma oferta para ver os compradores sugeridos."
+    : "Escolha um comprador para ver os geradores que poderiam fornecer."}</div>`;
+}
+
+async function desenharOferta(cnpj, res) {
+  const atual = ultimo("detalhe");
+  const d = await dados.oferta(cnpj, res), o = d.oferta;
+  if (!atual()) return;
+  const v = volume(o.qtd_t_ano_ultimo, o.qtd_ano_ultimo, o.unidade);
+  const vol = o.volume_suspeito ? "volume declarado com provável erro de unidade" :
+              v ? `${v} em ${o.ano_ultimo}` : `não informado (${o.ano_ultimo})`;
+  const destino = o.destino_atual === "disposicao" ? "aterro ou incineração" :
+                  o.destino_atual === "recuperacao" ? "já é recuperado" : "não informado ao Ibama";
+  const sugs = d.sugestoes.length ? `<ol class="sugs">${d.sugestoes.map(s => `
+    <li class="sug">
+      <span class="n">${s.posicao}</span>
+      <span class="nome">${esc(titulo(s.razao_social))}</span><span class="km">${km(s.distancia_km)}</span>
+      <span class="info">${esc(titulo(s.municipio))}/${esc(s.uf)}${s.porte && PORTE[s.porte] ? " · " + PORTE[s.porte] : ""} · CNPJ ${cnpjFmt(s.cnpj_destinador)}</span>
+      <span class="info">Recebeu ${num(s.qtd_t_recente, 1)} t deste resíduo de ${plural(s.n_geradores, "gerador", "geradores")} (3 anos) · ${esc(comoUsa(s.operacoes))}</span>
+      <span class="contato">${contato(s)}</span>
+      <span class="chips">${s.ja_atende ? '<span class="chip ok">já recebe deste gerador</span>' : ""}${s.intermediario ? '<span class="chip aviso">intermediário: repassa a quem recupera</span>' : ""}</span>
+    </li>`).join("")}</ol>` : `<div class="exp">Nenhum comprador ativo declarou este resíduo no recorte.</div>`;
+  const transp = d.transportadores.length ? d.transportadores.map(t =>
+    `<div class="simples"><span>${esc(titulo(t.razao_social))} · ${esc(titulo(t.municipio))}</span><span>${plural(t.n_clientes, "cliente", "clientes")}</span></div>`).join("")
+    : `<div class="exp">Nenhum declarado.</div>`;
+  $("detalhe").innerHTML = `<div class="det">
+    <div class="eyebrow">Oferta</div>
+    <h2>${residuoHtml(o.cod_residuo, o.residuo)}</h2>${o.perigoso ? '<div class="chips"><span class="chip aviso">resíduo perigoso</span></div>' : ""}
+    <dl class="fatos">
+      <dt>Gerador</dt><dd>${esc(titulo(o.razao_social))}</dd>
+      <dt>Local</dt><dd>${esc(titulo(o.municipio))}/${esc(o.uf)}</dd>
+      ${d.gerador ? `<dt>Porte</dt><dd>${PORTE[d.gerador.porte] || "—"}${d.gerador.tipo_pessoa && d.gerador.tipo_pessoa !== "Pessoa jurídica" ? " · " + esc(d.gerador.tipo_pessoa) : ""}</dd>` : ""}
+      <dt>Volume</dt><dd>${vol}</dd>
+      <dt>Destino atual</dt><dd>${destino}${o.destinador_atual ? ` · ${esc(titulo(o.destinador_atual))}` : ""}</dd>
+      ${d.gerador ? `<dt>Contato</dt><dd>${contato(d.gerador)}</dd>` : ""}
+      <dt>CNPJ</dt><dd>${cnpjFmt(o.cnpj)}</dd>
+    </dl>
+    <h3>Compradores sugeridos</h3>
+    <div class="exp">Empresas que já recebem e recuperam este mesmo resíduo (Ibama), da mais próxima para a mais distante, em linha reta.</div>
+    ${sugs}
+    <h3>Transportadores no estado</h3>
+    <div class="exp">Declarados ao Ibama; podem viabilizar o frete.</div>
+    ${transp}
+  </div>`;
+}
+
+async function desenharComprador(cnpj) {
+  const atual = ultimo("detalhe");
+  const d = await dados.comprador(cnpj);
+  if (!atual()) return;
+  const e = d.empresa, r0 = d.residuos[0];
+  const res = d.residuos.map(r =>
+    `<div class="simples"><span>${residuoHtml(r.cod_residuo, r.residuo)}<br><span style="color:var(--fraco)">${esc(comoUsa(r.operacoes))}</span></span><span>${plural(r.n_geradores, "gerador", "geradores")}</span></div>`).join("");
+  const forn = d.fornecedores.length ? `<ol class="sugs">${d.fornecedores.map((f, i) => `
+    <li class="sug">
+      <span class="n">${i + 1}</span>
+      <span class="nome">${esc(titulo(f.razao_social))}</span><span class="km">${km(f.distancia_km)}</span>
+      <span class="info">${residuoHtml(f.cod_residuo, f.residuo)}${volume(f.toneladas, f.qtd_ano_ultimo, f.unidade) ? " · " + volume(f.toneladas, f.qtd_ano_ultimo, f.unidade) + "/ano" : ""}</span>
+      <span class="info">${esc(titulo(f.municipio))}/${esc(f.uf)}${f.porte && PORTE[f.porte] ? " · " + PORTE[f.porte] : ""}</span>
+      <span class="contato">${contato(f)}</span>
+      <span class="chips">${f.ja_atende ? '<span class="chip ok">já fornece a ele</span>' : ""}${f.destino_atual === "disposicao" ? '<span class="chip aviso">hoje vai para aterro ou incineração</span>' : ""}</span>
+    </li>`).join("")}</ol>` : `<div class="exp">Nenhum gerador do recorte recebeu este comprador como sugestão.</div>`;
+  $("detalhe").innerHTML = `<div class="det">
+    <div class="eyebrow">Comprador</div>
+    <h2>${esc(titulo(r0.razao_social))}</h2>
+    <dl class="fatos">
+      <dt>Local</dt><dd>${esc(titulo(r0.municipio))}/${esc(r0.uf)}</dd>
+      ${e ? `<dt>Porte</dt><dd>${PORTE[e.porte] || "—"}</dd><dt>Atividade</dt><dd>${esc(e.cnae_descricao || "—")}</dd>
+             <dt>Contato</dt><dd>${contato(e)}</dd>` : ""}
+      <dt>CNPJ</dt><dd>${cnpjFmt(cnpj)}</dd>
+    </dl>
+    <h3>Geradores que poderiam fornecer</h3>
+    <div class="exp">Geradores do recorte para quem este comprador foi sugerido. Primeiro os que ainda não fornecem a ele.</div>
+    ${forn}
+    <h3>Resíduos que recupera</h3>
+    <div class="exp">Declarados ao Ibama desde ${estado.anoCorte || 2021}.</div>
+    ${res}
+  </div>`;
+}
+
+async function carregarFiltros() {
+  const atual = ultimo("filtros");
+  const [muns, res] = await Promise.all([dados.municipios(), dados.residuos()]);
+  if (!atual()) return;
+  $("f-mun").innerHTML = `<option value="">Todos</option>` +
+    muns.map(m => `<option value="${esc(m)}">${esc(titulo(m))}</option>`).join("");
+  $("f-res").innerHTML = `<option value="">Todos</option>` + res.map(r =>
+    `<option value="${esc(r.cod_residuo)}">${esc(residuoTxt(r.cod_residuo, String(r.descricao).slice(0, 70)))}</option>`).join("");
+  $("f-mun").value = estado.municipio; $("f-res").value = estado.residuo;
+}
+
+function atualizar() {
+  estado.pagina = 1;
+  detalheVazio();
+  desenharResumo(); desenharLista();
+}
+
+// ===========================================================================
+// 4. Eventos
+// ===========================================================================
+function preencherUFs() {
+  const ufs = estado.visao === "geradores" ? estado.ufs : estado.ufsComprador;
+  if (!ufs.includes(estado.uf)) estado.uf = ufs[0];
+  $("f-uf").innerHTML = ufs.map(u => `<option ${u === estado.uf ? "selected" : ""}>${u}</option>`).join("");
+  $("f-uf").disabled = ufs.length === 1;
+}
+$("f-uf").onchange = async e => { estado.uf = e.target.value; estado.municipio = ""; estado.residuo = "";
+                                  await carregarFiltros(); atualizar(); };
+$("f-mun").onchange = e => { estado.municipio = e.target.value; atualizar(); };
+$("f-res").onchange = e => { estado.residuo = e.target.value; atualizar(); };
+$("f-porte").onchange = e => { estado.porte = e.target.value; atualizar(); };
+$("f-disp").onchange = e => { estado.soDisposicao = e.target.checked; atualizar(); };
+$("mais").onclick = () => { estado.pagina++; desenharLista(true); };
+$("lista").onclick = e => {
+  const b = e.target.closest(".linha"); if (!b) return;
+  document.querySelectorAll(".linha.sel").forEach(x => x.classList.remove("sel"));
+  b.classList.add("sel");
+  if (estado.visao === "geradores") desenharOferta(b.dataset.cnpj, b.dataset.res);
+  else desenharComprador(b.dataset.cnpj);
+  if (window.innerWidth <= 900) $("detalhe").scrollIntoView({behavior: "smooth"});
+};
+$("abas").onclick = async e => {
+  const b = e.target.closest("button[data-visao]"); if (!b || b.dataset.visao === estado.visao) return;
+  estado.visao = b.dataset.visao; estado.municipio = ""; estado.residuo = ""; estado.soDisposicao = false;
+  $("f-disp").checked = false;
+  document.querySelectorAll("#abas button").forEach(x => x.setAttribute("aria-selected", x === b));
+  $("l-disp").hidden = estado.visao !== "geradores";
+  preencherUFs(); await carregarFiltros(); atualizar();
+};
+
+(async () => {
+  const cfg = await dados.config();
+  estado.ufs = cfg.ufs; estado.ufsComprador = cfg.ufs_comprador; estado.anoCorte = cfg.ano_corte;
+  if (FONTE !== "api") { $("abas").hidden = true; $("l-porte").hidden = true; }
+  if (!cfg.tem_empresas) $("l-porte").hidden = true;
+  $("rodape").textContent = `Fontes: Ibama (RAPP, declarações desde ${cfg.ano_corte || 2021}) e Receita Federal ` +
+    `(CNPJ, edição ${cfg.edicao_receita || ""}). Volumes são autodeclarados; os claramente errados aparecem sem volume. ` +
+    `Distâncias em linha reta entre as sedes dos municípios. Contatos de pessoa física, MEI e contadores não são exibidos (LGPD).`;
+  preencherUFs(); await carregarFiltros(); atualizar();
+})();
+</script>
+</body>
+</html>
