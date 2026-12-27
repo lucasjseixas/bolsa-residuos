@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="pt-BR" class="vitrine">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bolsa de Resíduos Industriais</title>
+<meta name="description" content="Encontre quem compra, quem tem e quem transporta resíduo industrial no Paraná.">
+<!--
+  Página inicial, pública: busca no alto e apresentação embaixo. Três perguntas (tenho, compro, transporto) sobre
+  /api/publico (app/publico.py). Nenhum contato chega aqui: "Tenho interesse"
+  manda o pedido para a equipe (/equipe). O endereço guarda a busca, menos o CNPJ.
+-->
+<link rel="preload" href="/static/fontes/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23123528'/><path d='M9 13l7-6 7 6M9 19l7 6 7-6' fill='none' stroke='%23ff7a1a' stroke-width='3'/></svg>">
+<script>try { const t = localStorage.getItem("tema"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+</head>
+<body class="bg-base-200 min-h-screen">
+<header class="topo" id="topo">
+  <div class="faixa py-4 flex items-center gap-x-6 gap-y-2">
+    <a href="/" class="marca mr-auto"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z" fill="var(--color-secondary)"/><path d="M10 14.5l6-5 6 5M10 21l6-5 6 5" fill="none" stroke="var(--color-secondary-content)" stroke-width="3"/></svg><span>Bolsa de Resíduos Industriais</span></a>
+    <nav class="hidden md:flex gap-6 text-sm font-semibold" aria-label="Seções da página">
+      <a class="link link-hover" href="/#como">Como funciona</a><a class="link link-hover" href="/#materiais">Materiais</a><a class="link link-hover" href="/#regioes">Regiões</a><a class="link link-hover" href="/#duvidas">Dúvidas</a></nav>
+    <button type="button" class="btn btn-sm shrink-0" id="tema"></button>
+  </div>
+  <div class="faixa chamada">
+    <h1>O resíduo da sua indústria pode ser <span class="whitespace-nowrap">matéria-prima</span> de outra</h1>
+    <p>Ligamos quem gera, quem usa e quem transporta resíduo industrial no Paraná.</p>
+  </div>
+</header>
+<main>
+  <div class="faixa balcao">
+    <form id="form" novalidate>
+      <fieldset id="perfis"><legend>O que você precisa?</legend></fieldset>
+      <div id="campos" hidden>
+        <div class="p-5 flex flex-col gap-4">
+          <div class="flex flex-wrap items-end gap-4">
+            <label class="w-full md:flex-1 flex flex-col gap-1"><span class="text-sm font-medium" id="rot-material"></span>
+              <select id="material" class="select w-full"><option value=""></option></select></label>
+            <label class="w-full md:w-72 flex flex-col gap-1"><span class="text-sm font-medium" id="rot-municipio"></span>
+              <select id="municipio" class="select w-full"><option value=""></option></select></label>
+            <button class="btn btn-secondary w-full md:w-auto">Ver resultado</button>
+          </div>
+          <div id="por-cnpj" class="flex flex-wrap items-end gap-3 border-t border-linha pt-4" hidden>
+            <label class="w-full sm:w-72 flex flex-col gap-1"><span class="text-sm font-medium">Ou use o CNPJ da sua empresa</span>
+              <input id="cnpj" class="input w-full" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" maxlength="18"></label>
+            <button type="button" class="btn w-full sm:w-auto" id="ver-cnpj">Ver meus resíduos</button>
+          </div>
+          <p role="alert" class="text-sm font-medium" id="erro" hidden></p>
+        </div>
+      </div>
+    </form>
+    <section id="resultado" class="flex flex-col gap-6 outline-none empty:hidden" tabindex="-1" aria-live="polite"></section>
+  </div>
+
+  <!-- Apresentação: some quando há busca. Números, materiais e mapa vêm de /api/publico/resumo -->
+  <div id="sobre">
+    <section class="numeros" aria-label="A Bolsa em números">
+      <svg id="fundo-mapa" aria-hidden="true"></svg>
+      <dl class="faixa" id="numeros">
+        <div><dt>empresas do Paraná que geram resíduo</dt><dd data-n="geradores">&nbsp;</dd></div>
+        <div><dt>empresas que recebem e reaproveitam, no PR, SP, SC e MS</dt><dd data-n="compradores">&nbsp;</dd></div>
+        <div><dt>tipos de resíduo declarados</dt><dd data-n="residuos">&nbsp;</dd></div>
+        <div><dt>municípios do Paraná com resíduo declarado</dt><dd data-n="municipios">&nbsp;</dd></div>
+      </dl>
+    </section>
+
+    <section class="faixa bloco" id="como" aria-labelledby="t-como">
+      <h2 id="t-como">Como funciona</h2>
+      <ol class="passos">
+        <li><span aria-hidden="true">1</span><h3>Diga o que você precisa</h3><p>Escolha o material e a cidade. Se tem resíduo, também pode usar o CNPJ e ver o que já declarou ao Ibama.</p></li>
+        <li><span aria-hidden="true">2</span><h3>Marque quem interessa</h3><p>Veja quem está mais perto e o que faz com o material. Clique em “Tenho interesse” e deixe seu contato.</p></li>
+        <li><span aria-hidden="true">3</span><h3>A equipe faz a ponte</h3><p>Falamos com você, explicamos o valor do serviço, dizemos quem é a empresa e ajudamos na primeira conversa entre vocês.</p></li>
+      </ol>
+    </section>
+
+    <section class="faixa pb-12 md:pb-20" id="materiais" aria-labelledby="t-materiais">
+      <div class="bloco-titulo"><h2 id="t-materiais">Escolha o material</h2><p>Clique em um para começar a busca.</p></div>
+      <div id="cartoes"></div>
+    </section>
+
+    <section class="bg-base-100" id="regioes" aria-labelledby="t-regioes">
+      <div class="faixa bloco grid gap-x-12 gap-y-8 lg:grid-cols-[7fr_5fr] items-center">
+        <div class="bloco-titulo lg:col-span-2"><h2 id="t-regioes">Onde está o resíduo</h2><p>Quanto mais forte a cor, mais empresas geradoras. Escolha uma região.</p></div>
+        <svg id="mapa" class="w-full h-auto" aria-hidden="true"></svg>
+        <div class="flex flex-col gap-5">
+          <div class="flex flex-wrap gap-2" id="botoes-regiao" role="group" aria-label="Regiões do Paraná"></div>
+          <div id="regiao" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="duvidas" aria-labelledby="t-duvidas">
+      <div class="faixa bloco grid gap-8 lg:grid-cols-[1fr_2fr]">
+        <h2 id="t-duvidas">Dúvidas</h2>
+        <div id="perguntas">
+          <details><summary>O que a Bolsa faz?</summary><p>Liga transportadoras a quem gera e a quem usa resíduo industrial. Você encontra as empresas aqui e a nossa equipe coloca vocês em contato. A Bolsa não compra, não vende e não transporta resíduo.</p></details>
+          <details><summary>É grátis?</summary><p>Buscar é grátis. Colocar você em contato com a empresa é um serviço pago. Enviar um pedido não gera cobrança: a equipe explica o valor antes, e você decide.</p></details>
+          <details><summary>Preciso me cadastrar?</summary><p>Não. A busca é aberta. Só pedimos seu contato quando você clica em “Tenho interesse”.</p></details>
+          <details><summary>De onde vêm os dados?</summary><p>Do que as próprias empresas declararam ao Ibama e do cadastro da Receita Federal. São dados públicos, que organizamos por material e por distância. Declarações antigas podem ter mudado, por isso a equipe confirma antes.</p></details>
+          <details><summary>Por que alguns nomes aparecem borrados?</summary><p>Mostramos o nome da primeira empresa de cada lista. O das outras, a equipe informa quando você pede contato.</p></details>
+          <details><summary>Quem vê o contato que eu deixo?</summary><p>A equipe da Bolsa, que usa seus dados para falar com você sobre o pedido. Você pode pedir a exclusão a qualquer momento.</p></details>
+          <details><summary>Meu resíduo é perigoso. Posso usar a Bolsa?</summary><p>Pode. Quem compra e quem transporta precisa ter licença ambiental para esse resíduo, e a busca avisa quando é o caso. Confira a licença antes de fechar.</p></details>
+          <details><summary>Minha empresa aparece aqui. Como corrigir ou retirar?</summary><p>Mande um pedido e a equipe confere e responde. <button type="button" class="link font-medium" data-corrigir>Corrigir ou retirar dados</button></p></details>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+<footer class="rodape"><div class="faixa py-10 text-sm flex flex-col gap-4">
+  <p class="max-w-4xl">Dados declarados pelas empresas ao Ibama desde 2021 e cadastro da Receita Federal (edição <span id="edicao"></span>). Aparecer aqui não quer dizer que a empresa tenha acordo com a Bolsa. Distâncias em linha reta, entre as sedes dos municípios. Mapa: IBGE, regiões geográficas intermediárias.</p>
+  <p class="flex flex-wrap gap-x-5 gap-y-1"><button type="button" class="link" data-corrigir>Corrigir ou retirar dados da minha empresa</button><a class="link" href="/equipe">Área da equipe</a></p>
+</div></footer>
+
+<dialog id="pedido" class="modal" aria-labelledby="pedido-titulo">
+  <div class="modal-box max-w-lg">
+    <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost absolute right-3 top-3" aria-label="Fechar">✕</button></form>
+    <h2 id="pedido-titulo" class="text-lg font-bold mr-8"></h2>
+    <p class="text-sm text-base-content/70 mt-1" id="pedido-sub"></p>
+    <form id="pedido-form" class="flex flex-col gap-3 mt-4" novalidate>
+      <label class="flex flex-col gap-1"><span class="text-sm font-medium">Seu nome</span><input name="nome" class="input w-full" autocomplete="name" maxlength="120"></label>
+      <label class="flex flex-col gap-1"><span class="text-sm font-medium"><span id="rot-empresa">Empresa</span> <span class="font-normal text-base-content/70" id="opc-empresa">(opcional)</span></span><input name="empresa" class="input w-full" autocomplete="organization" maxlength="160"></label>
+      <div class="grid sm:grid-cols-2 gap-3">
+        <label class="flex flex-col gap-1"><span class="text-sm font-medium">Telefone com DDD</span><input name="telefone" type="tel" class="input w-full" autocomplete="tel" maxlength="40"></label>
+        <label class="flex flex-col gap-1"><span class="text-sm font-medium">E-mail</span><input name="email" type="email" class="input w-full" autocomplete="email" maxlength="160"></label>
+      </div>
+      <p class="text-xs text-base-content/70 -mt-1">Basta um dos dois.</p>
+      <label class="flex flex-col gap-1"><span class="text-sm font-medium"><span id="rot-mensagem"></span></span><textarea name="mensagem" class="textarea w-full" rows="3" maxlength="1000"></textarea></label>
+      <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="aceite" class="checkbox checkbox-sm mt-0.5"><span>Aceito que a equipe da Bolsa guarde estes dados e fale comigo sobre este pedido. Posso pedir a exclusão a qualquer momento.</span></label>
+      <p role="alert" class="text-sm font-medium" id="pedido-erro" hidden></p>
+      <button class="btn btn-secondary" id="enviar">Enviar</button>
+    </form>
+    <div id="pedido-ok" class="mt-4" hidden><p class="alert bg-success/20 border-success/50" role="status">Recebemos seu pedido. A equipe da Bolsa vai falar com você.</p>
+      <form method="dialog"><button class="btn mt-4">Fechar</button></form></div>
+  </div>
+</dialog>
+
+<script src="/static/comum.js"></script>
+<script>
+const PERFIS = {
+  tenho: { titulo: "Tenho resíduo", sub: "Quero vender ou parar de pagar para descartar", material: "O que você tem?", municipio: "Onde está?" },
+  compro: { titulo: "Compro resíduo", sub: "Quero usar como matéria-prima ou combustível", material: "O que você procura?", municipio: "Onde você usa?" },
+  transporto: { titulo: "Transporto resíduo", sub: "Quero achar cargas na minha região", material: "Material (opcional)", municipio: "Onde você atua?" },
+};
+const SECOES = {
+  compradores: { papel: "comprador", tipo: "Recicladora", titulo: { tenho: "Quem pode comprar", transporto: "Quem recebe resíduo perto de você" },
+    sub: "Já declararam ao Ibama que recebem e reaproveitam.",
+    info: i => juntar(comoUsa(i.operacoes)), chips: i => (i.equivalente ? chip("recebe com outro código, confirme", "bg-info/25") : "") + (i.intermediario ? chip("repassa para outros", "bg-base-300") : "") },
+  potenciais: { papel: "indústria potencial", tipo: "Indústria", titulo: { tenho: "Quem poderia usar" }, sub: "São do ramo, mas não declararam receber este material. É uma aposta: a equipe confirma antes.",
+    info: i => i.motivo, chips: () => "" },
+  geradores: { papel: "gerador", tipo: "Empresa geradora", titulo: { compro: "Quem tem este material", transporto: "Quem tem resíduo perto de você" }, sub: "Declararam ao Ibama que geram.",
+    info: i => juntar(i.volume, modo === "transporto" ? i.tipos : ""),
+    chips: i => i.aterro ? chip("hoje manda para aterro ou incineração", "bg-warning/25") : "" },
+  transportadoras: { papel: "transportadora", tipo: "Transportadora", titulo: { tenho: "Quem pode transportar", compro: "Quem transporta na sua região" }, sub: "Já trabalham com empresas da região.",
+    info: i => `trabalha com ${i.clientes} ${i.no_municipio ? "em " + busca.municipio : "a até 50 km"}`,
+    chips: i => busca?.perigoso && i.cnae_perigoso ? chip("faz coleta de perigosos, confirme a licença", "bg-success/25") : "" },
+};
+// O nome das mascaradas não vem do servidor. Tirar o borrão só mostra esta frase.
+const quem = (i, c) => i.nome ? `<span class="nome">${esc(titulo(i.nome))}</span>`
+  : `<span class="nome">${c.tipo}</span> <span class="borrado" aria-hidden="true">Nome só depois do pedido</span><span class="sr-only">, nome revelado depois do pedido</span>`;
+const chip = (t, cor) => ` <span class="badge badge-sm border-transparent ${cor}">${t}</span>`;
+let modo = "", busca = null, pedidoBusca = 0, enderecoAberto = "";
+
+$("perfis").insertAdjacentHTML("beforeend", Object.entries(PERFIS).map(([k, p]) => `
+  <label class="opcao"><input type="radio" name="perfil" value="${k}" class="radio radio-sm">
+      <span class="flex-1"><span class="block text-xl font-bold">${p.titulo}</span><span class="block text-sm text-base-content/75">${p.sub}</span></span>
+      <svg class="icone" aria-hidden="true"><use href="/static/icones.svg#${k}"/></svg></label>`).join(""));
+
+function escolherPerfil(k) {
+  modo = k;
+  document.querySelectorAll("[name=perfil]").forEach(r => { r.checked = r.value === k; });
+  $("campos").hidden = !k; $("por-cnpj").hidden = k !== "tenho";
+  if (!k) return;
+  $("rot-material").textContent = PERFIS[k].material; $("rot-municipio").textContent = PERFIS[k].municipio;
+}
+// Com busca feita, a apresentação sai e o topo encolhe: o resultado fica à vista
+function mostrarSobre(sim) { $("sobre").hidden = !sim; $("topo").classList.toggle("curto", !sim); }
+function mostrarErro(texto) { $("erro").textContent = texto || ""; $("erro").hidden = !texto; }
+
+$("perfis").addEventListener("change", e => {
+  escolherPerfil(e.target.value); mostrarErro();
+  $("resultado").innerHTML = ""; busca = null;
+  if (completo()) buscarAgora();                    // trocou a pergunta com tudo preenchido: já responde
+});
+const completo = () => modo && $("municipio").value && ($("material").value || modo === "transporto");
+$("form").addEventListener("submit", e => {
+  e.preventDefault();
+  if (!completo()) {
+    const falta = modo !== "transporto" && !$("material").value ? "material" : "municipio";
+    mostrarErro(falta === "material" ? "Escolha o material na lista." : "Escolha o município na lista.");
+    $(falta + "-busca").focus();
+    return;
+  }
+  buscarAgora();
+});
+
+const post = (rota, corpo) => fetch(rota, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(Error(j.erro || "Não foi possível agora. Tente de novo."), { campo: j.campo }); return j; });
+
+function buscarAgora({ historico = true, limite = 5, rolar = true } = {}) {
+  mostrarErro();
+  const [municipio, uf] = $("municipio").value.split("/"), material = $("material").value, meu = ++pedidoBusca;
+  const p = new URLSearchParams({ perfil: modo, ...(material && { material }), uf, municipio });
+  if (historico && "?" + p !== location.search) history.pushState(null, "", "/?" + p);
+  enderecoAberto = location.search; mostrarSobre(false);
+  if (limite === 5) $("resultado").innerHTML = '<p class="py-6 text-center"><span class="loading loading-dots"></span> Procurando…</p>';
+  return fetch(`/api/publico/busca?${p}&limite=${limite}`).then(async x => { if (x.status === 429) throw Error((await x.json()).erro); return soOk(x); }).then(r => {
+    if (meu !== pedidoBusca) return;
+    busca = { ...r, materialId: material, material: material ? $("material").selectedOptions[0].text : "", limite };
+    desenhar();
+    if (rolar) $("resultado").focus({ preventScroll: true }), $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+  }).catch(x => { if (meu === pedidoBusca) $("resultado").innerHTML = '<div role="alert" class="alert bg-error/15 border-error/50"><span>' + (/^Muitas/.test(x.message) ? esc(x.message) : "Não foi possível buscar agora.") + '</span><button type="button" class="btn btn-sm" data-repetir>Tentar de novo</button></div>'; });
+}
+function desenhar() {
+  const onde = `${busca.municipio}/${busca.uf}`;
+  const titulo_ = { tenho: `${busca.material} em ${onde}`, compro: `${busca.material} para ${onde}`, transporto: `${busca.material || "Todos os resíduos"} perto de ${onde}` }[modo];
+  $("resultado").innerHTML = `<h2 class="text-2xl font-bold">${esc(titulo_)}</h2>`
+    + (busca.perigoso ? '<p class="alert bg-warning/20 border-warning/50">Este é um resíduo perigoso: comprador e transportadora precisam de licença ambiental para ele.</p>' : "")
+    + Object.entries(busca.secoes).map(([nome, s]) => {
+      const c = SECOES[nome], mais = Math.min(s.total, 50) > s.itens.length;
+      return `<section class="secao">
+        <header><h3>${c.titulo[modo]}</h3>
+        <p>${s.total ? `${modo === "transporto" || nome === "potenciais" || nome === "transportadoras" ? num(s.total) + " na região" : `${num(s.perto)} em até 100 km, ${num(s.total)} no total`}. ` : ""}${c.sub}</p></header>
+        ${!s.total ? `<p class="p-4">${nome === "potenciais" ? "Ainda não mapeamos indústrias desse ramo por aqui." : "Ninguém encontrado com essa busca."}</p>` : `
+        <ul>${s.itens.map((i, n) => `<li>
+          <div class="flex-1 min-w-56">${quem(i, c)}${c.chips(i)}
+            <span class="onde">${esc(i.municipio + "/" + i.uf)}</span><span class="info">${esc(c.info(i))}</span></div>
+          <span class="distancia">${i.km == null ? "" : i.km === 0 ? "mesmo município" : num(i.km) + " km"}</span>
+          <button type="button" class="btn btn-sm" data-secao="${nome}" data-n="${n}" aria-label="Tenho interesse em ${esc(i.nome ? titulo(i.nome) : c.tipo + " de " + i.municipio)}">Tenho interesse</button></li>`).join("")}</ul>`}
+        ${mais ? `<div class="p-4"><button type="button" class="btn btn-sm" data-mais>Mostrar mais</button></div>` : s.total > 50 && s.itens.length >= 50 ? '<p class="p-4 text-xs">Mostrando os 50 melhores.</p>' : ""}
+      </section>`; }).join("");
+}
+$("resultado").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.secao) abrirPedido(b.dataset.secao, busca.secoes[b.dataset.secao].itens[b.dataset.n]);
+  else if ("mais" in b.dataset) { b.disabled = true; buscarAgora({ historico: false, limite: 50, rolar: false }); }
+  else if ("repetir" in b.dataset) buscarAgora({ historico: false });
+  else if (b.dataset.cod) { $("material").value = b.dataset.cod; $("municipio").value = b.dataset.onde; buscarAgora(); }
+});
+
+// ---- CNPJ da própria empresa -> resíduos que declarou
+$("cnpj").addEventListener("input", e => {
+  const d = e.target.value.replace(/\D/g, "").slice(0, 14);
+  e.target.value = d.replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2");
+});
+$("cnpj").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("ver-cnpj").click(); } });
+$("ver-cnpj").onclick = () => {
+  mostrarErro(); const meu = ++pedidoBusca;
+  post("/api/publico/empresa", { cnpj: $("cnpj").value }).then(r => {
+    if (meu !== pedidoBusca) return;
+    const onde = lugarNaLista(r.uf, r.municipio);
+    $("resultado").innerHTML = `<h2 class="text-2xl font-bold">${plural(r.residuos.length, "resíduo declarado", "resíduos declarados")}</h2>
+      <p class="text-sm text-base-content/70">Em ${esc(r.municipio)}/${esc(r.uf)}, segundo o Ibama. Escolha um para ver quem compra e quem transporta.</p>
+      <ul class="secao">${r.residuos.map(x => `<li>
+        <div class="flex-1 min-w-56"><span class="nome">${esc(x.descricao)}</span>${x.destino === "disposicao" ? chip("hoje vai para aterro ou incineração", "bg-warning/25") : x.destino === "recuperacao" ? chip("já é recuperado", "bg-success/25") : ""}${x.perigoso ? chip("perigoso", "bg-error/20") : ""}
+          <span class="info">${esc(juntar("código " + x.cod_residuo, x.toneladas > 0 ? (x.toneladas < 0.1 ? "menos de 0,1" : num(x.toneladas, 1)) + " t em " + x.ano : "declarado em " + x.ano))}</span></div>
+        <button type="button" class="btn btn-sm" data-cod="${esc(valorDoCodigo(x.cod_residuo))}" data-onde="${esc(onde)}" aria-label="Quem compra ${esc(x.descricao)}">Quem compra?</button></li>`).join("")}</ul>`;
+    $("resultado").focus({ preventScroll: true }); $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+  }).catch(e => { if (meu === pedidoBusca) mostrarErro(e.message); });
+};
+const opcoesDe = id => [...$(id).options];
+const valorDoCodigo = cod => (opcoesDe("material").find(o => o.value === cod || (o.dataset.busca || "").split(" ").includes(cod)) || {}).value || "";
+const lugarNaLista = (uf, m) => (opcoesDe("municipio").find(o => semAcento(o.value) === semAcento(`${m}/${uf}`)) || {}).value || "";
+
+// ---- Tenho interesse / corrigir dados
+let alvo = null;
+function abrirPedido(secao, item) {
+  const correcao = !item, f = $("pedido-form");
+  alvo = correcao ? { perfil: "correcao" } : { perfil: modo, id: item.id, papel: SECOES[secao].papel, material: busca.material, local: `${busca.municipio}/${busca.uf}`,
+    material_id: busca.materialId, uf: busca.uf, municipio: busca.municipio };
+  $("pedido-titulo").textContent = correcao ? "Corrigir ou retirar dados" : "Tenho interesse em " + (item.nome ? titulo(item.nome) : `${SECOES[secao].tipo.toLowerCase()} de ${item.municipio}/${item.uf}`);
+  $("pedido-sub").textContent = correcao ? "Diga qual empresa e o que está errado. A equipe confere e responde." : "Deixe seu contato. A equipe da Bolsa fala com você, explica o valor do serviço e faz a ponte com a empresa. Enviar o pedido não gera cobrança.";
+  $("rot-empresa").textContent = correcao ? "Empresa e CNPJ" : "Sua empresa";
+  $("opc-empresa").hidden = correcao;
+  $("rot-mensagem").innerHTML = correcao ? "O que precisa mudar" : 'Mensagem <span class="font-normal text-base-content/70">(opcional: quantidade, prazo)</span>';
+  f.mensagem.value = ""; f.hidden = false; $("pedido-ok").hidden = true; $("pedido-erro").hidden = true; $("enviar").disabled = false;
+  $("pedido").showModal();
+}
+document.querySelectorAll("[data-corrigir]").forEach(b => { b.onclick = () => abrirPedido(); });
+$("pedido-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const f = e.target, d = Object.fromEntries(["nome", "empresa", "telefone", "email", "mensagem"].map(k => [k, f[k].value]));
+  $("enviar").disabled = true; $("pedido-erro").hidden = true;
+  post("/api/publico/pedido", { ...alvo, ...d, aceite: f.aceite.checked }).then(() => { f.hidden = true; $("pedido-ok").hidden = false; $("pedido-ok").querySelector("button").focus(); })
+    .catch(x => { $("pedido-erro").textContent = x.message; $("pedido-erro").hidden = false; f[x.campo]?.focus(); })
+    .finally(() => { $("enviar").disabled = false; });
+});
+
+// ---- Início e botão Voltar
+function abrirEndereco() {
+  const p = new URLSearchParams(location.search), k = p.get("perfil");
+  escolherPerfil(PERFIS[k] ? k : "");
+  $("material").value = valorDoCodigo(p.get("material") || "-"); $("municipio").value = lugarNaLista(p.get("uf"), p.get("municipio") || "");
+  mostrarErro(); $("resultado").innerHTML = ""; busca = null; pedidoBusca++;
+  enderecoAberto = location.search; mostrarSobre(!completo());
+  if (completo()) buscarAgora({ historico: false, rolar: false });
+}
+// Links antigos das listas (/#recuperadores, /?cod_residuo=...) vão para o novo endereço
+if (/^#(recuperadores|potenciais|transportadoras)$/.test(location.hash) || /[?&](cod_residuo|busca|so_disposicao)=/.test(location.search))
+  location.replace("/listas" + location.search + location.hash);
+comBusca($("material"), "Materiais", { vazio: "Digite ou escolha: sucata, papelão…", maximo: 150 });
+comBusca($("municipio"), "Municípios", { vazio: "Digite ou escolha", maximo: 150 });
+fetch("/api/publico/opcoes").then(soOk).then(o => {
+  const op = i => `<option value="${esc(i.valor)}" data-busca="${esc(i.busca || "")}">${esc(i.nome)}</option>`;
+  $("material").insertAdjacentHTML("beforeend", o.grupos.map(g => `<optgroup label="${esc(g.grupo)}">${g.itens.map(op).join("")}</optgroup>`).join("")
+    + `<optgroup label="Outros resíduos (código do Ibama)">${o.outros.map(op).join("")}</optgroup>`);
+  $("municipio").insertAdjacentHTML("beforeend", o.municipios.map(m => `<option value="${esc(m.nome)}/${m.uf}">${esc(m.nome)}/${m.uf}</option>`).join(""));
+  $("edicao").textContent = o.edicao_receita;
+  abrirEndereco();
+}).catch(() => { $("resultado").innerHTML = '<p role="alert" class="alert bg-error/15 border-error/50">Não foi possível carregar a página. Recarregue para tentar de novo.</p>'; });
+// Âncora da própria página (/#materiais) também dispara popstate: só reabre se a busca mudou
+window.addEventListener("popstate", () => { if (location.search !== enderecoAberto) abrirEndereco(); });
+
+// ---- Apresentação: números, materiais e mapa
+const parado = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const irAoFormulario = campo => {
+  $("form").scrollIntoView({ behavior: parado ? "auto" : "smooth", block: "start" });
+  $(campo + "-busca").focus({ preventScroll: true });
+};
+// O valor final já fica no HTML para o leitor de tela; só o número desenhado sobe, uma vez.
+function contar(dd, fim) {
+  dd.innerHTML = `<span class="sr-only">${num(fim)}</span><span aria-hidden="true">${num(fim)}</span>`;
+  if (parado) return;
+  const alvo = dd.lastChild;
+  alvo.textContent = "0";
+  new IntersectionObserver((vistos, obs) => {
+    if (!vistos.some(v => v.isIntersecting)) return;
+    obs.disconnect();
+    const t0 = performance.now(), passo = t => {
+      const p = Math.min(Math.max(t - t0, 0) / 1400, 1);
+      alvo.textContent = num(Math.round(fim * (1 - (1 - p) ** 3)));
+      if (p < 1) requestAnimationFrame(passo);
+    };
+    requestAnimationFrame(passo);
+  }, { threshold: 0.4 }).observe(dd);
+}
+// Cada bloco desliza da lateral uma vez, ao entrar na tela. O que já está à vista não se mexe.
+function deslizar(blocos) {
+  if (parado) return;
+  const vistos = new WeakSet();
+  const obs = new IntersectionObserver(itens => {
+    let n = 0;
+    for (const { target: b, isIntersecting: naTela, boundingClientRect: r } of itens) {
+      if (naTela) {
+        b.style.transitionDelay = `${n++ * 90}ms`;   // os que entram juntos vêm em fila
+        b.classList.remove("fora");
+        obs.unobserve(b);
+      } else if (!vistos.has(b) && r.bottom >= 0) b.classList.add("desliza", "fora");
+      vistos.add(b);
+    }
+  }, { rootMargin: "0px 0px -12% 0px" });
+  blocos.forEach(b => obs.observe(b));
+}
+function desenharSobre(r) {
+  document.querySelectorAll("#numeros dd").forEach(dd => contar(dd, r.numeros[dd.dataset.n]));
+  if (r.fotos.capa) $("topo").insertAdjacentHTML("afterbegin", `<img src="${esc(r.fotos.capa)}" alt="">`);
+  $("cartoes").innerHTML = r.grupos.map(g => `<article class="${r.fotos[g.chave] ? "com-foto" : ""}">
+    ${r.fotos[g.chave] ? `<img src="${esc(r.fotos[g.chave])}" alt="" loading="lazy">` : `<svg class="icone" aria-hidden="true"><use href="/static/icones.svg#${g.chave}"/></svg>`}
+    <h3>${esc(g.nome)}</h3><p>${num(g.geradores)} empresas geram</p>
+    <ul>${g.itens.map(i => `<li><button type="button" data-material="${esc(i.valor)}">${esc(i.nome)}</button></li>`).join("")}</ul></article>`).join("");
+
+  const { mapa } = r, maior = Math.max(...mapa.regioes.map(x => x.geradores));
+  const caixa = `-8 -8 ${mapa.largura + 16} ${mapa.altura + 16}`;
+  $("mapa").setAttribute("viewBox", caixa); $("fundo-mapa").setAttribute("viewBox", caixa);
+  $("fundo-mapa").innerHTML = `<path d="${mapa.regioes.map(x => x.d).join("")}"/>`;
+  // Mosaico antes, nomes depois, para nenhuma região cobrir o nome da vizinha
+  $("mapa").innerHTML = mapa.regioes.map((x, n) => `<path d="${x.d}" data-regiao="${n}" style="--forca:${Math.round(18 + 62 * x.geradores / maior)}%"/>`).join("") + `<path class="divisas" d="${mapa.divisas}"/>`
+    + mapa.regioes.map((x, n) => { const l = x.nome.length * 9.4 + 20; return `<g data-regiao="${n}" transform="translate(${x.x} ${x.y})"><rect x="${-l / 2}" y="-14" width="${l}" height="28" rx="14"/><text y="5.5">${esc(x.nome)}</text></g>`; }).join("");
+  $("botoes-regiao").innerHTML = mapa.regioes.map((x, n) => `<button type="button" class="btn btn-sm border-linha" data-regiao="${n}">${esc(x.nome)}</button>`).join("");
+  const escolher = n => {
+    const x = mapa.regioes[n];
+    document.querySelectorAll("#botoes-regiao button").forEach((b, i) => { b.setAttribute("aria-pressed", i === n); b.classList.toggle("btn-primary", i === n); });
+    document.querySelectorAll("#mapa g").forEach((g, i) => g.classList.toggle("escolhida", i === n));
+    document.querySelectorAll("#mapa path[data-regiao]").forEach((p, i) => p.classList.toggle("escolhida", i === n));
+    $("regiao").innerHTML = `<h3>Região de ${esc(x.nome)}</h3>
+      <dl><div><dt>empresas geram resíduo</dt><dd>${num(x.geradores)}</dd></div>
+        <div><dt>recebem e reaproveitam</dt><dd>${x.compradores == null ? "menos de 5" : num(x.compradores)}</dd></div>
+        <div><dt>mandam algum resíduo para aterro ou incineração</dt><dd>${x.aterro}%</dd></div></dl>
+      <p><strong>Mais presente aqui do que no resto do estado:</strong> ${esc(x.materiais.join("; "))}.</p>
+      <button type="button" class="btn btn-secondary" data-buscar="${esc(x.nome)}">Buscar em ${esc(x.nome)}</button>`;
+  };
+  $("regioes").onclick = e => {
+    const b = e.target.closest("[data-regiao], [data-buscar]");
+    if (!b) return;
+    if (b.dataset.regiao) return escolher(+b.dataset.regiao);
+    $("municipio").value = lugarNaLista("PR", b.dataset.buscar);
+    if (!modo) escolherPerfil("tenho");
+    if (completo()) buscarAgora(); else irAoFormulario("material");
+  };
+  $("cartoes").onclick = e => {
+    const b = e.target.closest("[data-material]");
+    if (!b) return;
+    $("material").value = b.dataset.material;
+    if (!modo) escolherPerfil("tenho");
+    if (completo()) buscarAgora(); else irAoFormulario("municipio");
+  };
+  escolher(mapa.regioes.findIndex(x => x.geradores === maior));
+  if (location.hash && !$("sobre").hidden) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  deslizar(document.querySelectorAll(".passos li, #cartoes article, #mapa, #mapa + div, #perguntas details"));
+}
+fetch("/api/publico/resumo").then(soOk).then(desenharSobre)
+  .catch(() => ["numeros", "materiais", "regioes"].forEach(id => { ($(id).closest("section")).hidden = true; }));   // a busca funciona sem isto
+</script>
+</body>
+</html>

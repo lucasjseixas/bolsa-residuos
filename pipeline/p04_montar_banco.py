@@ -11,6 +11,7 @@ coluna na documentação técnica):
   ofertas         1 linha por gerador x resíduo: volume recente e destino atual
   demandas        1 linha por destinador x resíduo: quanto recebe e como trata
   transportadores operadores de transporte declarados ao Ibama
+  transportes     1 linha por transportador x cliente atendido (Ibama)
   armazenadores   operadores de armazenagem declarados ao Ibama
   empresas        cadastro da Receita (CNAE, porte, tipo de pessoa e contatos
                   já filtrados pela LGPD) - se baixado
@@ -206,10 +207,25 @@ def montar_demandas(dest: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def montar_transportadores() -> pd.DataFrame:
+def ler_transportes() -> pd.DataFrame:
     t = ler_ibama("residuoSolidosTransportador")
     t["cnpj"] = so_digitos(t["CNPJ do transportador"])
-    t["ano"] = pd.to_numeric(t["Ano"], errors="coerce")
+    t["ano"] = pd.to_numeric(t["Ano"], errors="coerce").astype("Int64")
+    return t
+
+
+def montar_transportes(t: pd.DataFrame) -> pd.DataFrame:
+    """Quem cada transportador já atendeu: base da tela de transportadoras.
+    O Ibama não informa o resíduo nem a quantidade transportada."""
+    t = t.assign(cnpj_cliente=so_digitos(t["CNPJ da origem"]))
+    t = t[(t.cnpj_cliente.str.len() == 14) & (t.cnpj_cliente != t.cnpj)]
+    return (t.sort_values("ano").groupby(["cnpj", "cnpj_cliente"])
+            .agg(cliente=("Razão social da origem", "last"), ano_ultimo=("ano", "max"),
+                 anos=("ano", "nunique"))
+            .reset_index().rename(columns={"cnpj": "cnpj_transportador"}))
+
+
+def montar_transportadores(t: pd.DataFrame) -> pd.DataFrame:
     g = t.sort_values("ano").groupby("cnpj").agg(
         razao_social=("Razão Social do transportador", "last"),
         uf=("Estado", "last"), municipio=("Município", "last"),
@@ -343,19 +359,24 @@ def montar_empresas() -> pd.DataFrame | None:
 
 # --------------------------------------------------------------------------
 def main():
-    config.BANCO.unlink(missing_ok=True)
-    con = sqlite3.connect(config.BANCO)
+    # Monta num arquivo ao lado e só troca no fim: se algo falhar no meio, o
+    # banco anterior continua inteiro. (No Windows, feche o app antes.)
+    novo = config.BANCO.with_suffix(".novo")
+    novo.unlink(missing_ok=True)
+    con = sqlite3.connect(novo)
 
     print("declarações de geração...", flush=True)
     decl = montar_declaracoes()
     print("destinações...", flush=True)
     dest = montar_destinacoes()
 
+    transp = ler_transportes()
     tabelas = {
         "residuos": montar_residuos(decl, dest),
         "ofertas": montar_ofertas(decl, dest),
         "demandas": montar_demandas(dest),
-        "transportadores": montar_transportadores(),
+        "transportadores": montar_transportadores(transp),
+        "transportes": montar_transportes(transp),
         "armazenadores": montar_armazenadores(),
         "declaracoes": decl,
         "destinacoes": dest,
@@ -377,12 +398,15 @@ def main():
         "CREATE INDEX ix_decl ON declaracoes(cnpj, cod_residuo)",
         "CREATE INDEX ix_dest_ger ON destinacoes(cnpj_gerador)",
         "CREATE INDEX ix_tr_uf ON transportadores(uf, municipio)",
+        "CREATE INDEX ix_tp_transp ON transportes(cnpj_transportador)",
+        "CREATE INDEX ix_tp_cliente ON transportes(cnpj_cliente)",
         "CREATE UNIQUE INDEX ix_res ON residuos(cod_residuo)",
     ] + (["CREATE INDEX ix_emp ON empresas(cnpj)",
           "CREATE INDEX ix_emp_uf ON empresas(uf, cnae_principal)"] if emp is not None else []):
         con.execute(sql)
     con.commit()
     con.close()
+    novo.replace(config.BANCO)
     print("banco pronto:", config.BANCO)
 
 

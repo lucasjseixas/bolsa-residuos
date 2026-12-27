@@ -4,7 +4,7 @@ Passo 7 (opcional): exporta uma demonstração navegável sem servidor.
 Uso:  python -m pipeline.p07_exportar_demo
 
 Gera dados/saida/demo/ com:
-  index.html     a mesma tela do app, com FONTE = "estatico"
+  index.html     cópia de pipeline/demo.html (lista + detalhe, mais simples que o app)
   dados/<UF>.json  as maiores ofertas de cada estado, já com os recuperadores
                    sugeridos, contatos (se a Receita foi carregada) e
                    transportadores
@@ -36,10 +36,8 @@ def main():
     tem_emp = bool(con.execute("SELECT 1 FROM sqlite_master WHERE name='empresas'").fetchone())
     (DEMO / "dados").mkdir(parents=True, exist_ok=True)
 
-    # A demo usa a tela de lista + detalhe (a tabela do index.html precisa da API)
-    html = (config.RAIZ / "app" / "static" / "lista.html").read_text(encoding="utf-8")
-    (DEMO / "index.html").write_text(
-        html.replace('const FONTE = "api";', 'const FONTE = "estatico";'), encoding="utf-8")
+    # A demo tem tela própria (a do app precisa da API)
+    shutil.copyfile(config.RAIZ / "pipeline" / "demo.html", DEMO / "index.html")
 
     # empresas baixadas na Receita ficam fora, como nos casamentos (D16)
     ativas = "AND o.cnpj NOT IN (SELECT cnpj FROM empresas WHERE ativa = 0)" if tem_emp else ""
@@ -76,7 +74,7 @@ def main():
             {junta}
             JOIN ofertas o ON o.cnpj = c.cnpj_gerador AND o.cod_residuo = c.cod_residuo
             WHERE o.uf = ? AND o.ano_ultimo >= {ANO_CORTE}
-              AND c.posicao <= {SUGESTOES_POR_OFERTA}""", con, params=(uf,))
+              AND c.equivalente = 0 AND c.posicao <= {SUGESTOES_POR_OFERTA}""", con, params=(uf,))
         chave = set(zip(of.cnpj, of.cod_residuo))
         # máscara como Series: uma lista vazia seria lida como seleção de colunas
         sug = sug[pd.Series([k in chave for k in zip(sug.cnpj, sug.cod_residuo)],

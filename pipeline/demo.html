@@ -7,7 +7,8 @@
 <!--
   Protótipo da Bolsa de Resíduos Industriais.
 
-  Este mesmo arquivo funciona de dois jeitos (constante FONTE abaixo):
+  Molde da demo offline (passo 7). Era a tela /lista do app, aposentada em
+  26/12/2026 (DECISOES.md, D23); o modo "api" abaixo não tem mais rotas no servidor.
     "api"      -> servido pelo Flask (app/servidor.py), lê o banco completo
     "estatico" -> lê arquivos dados/<UF>.json gerados por pipeline/p07_exportar_demo.py,
                   para publicar uma demonstração sem servidor (só a visão de geradores,
@@ -205,7 +206,7 @@
 // ===========================================================================
 // 1. Estado e utilitários
 // ===========================================================================
-const FONTE = "api";            // "api" (Flask) ou "estatico" (arquivos JSON)
+const FONTE = "estatico";       // esta tela só existe como demo; o app usa app/static/index.html
 const estado = { visao: "geradores", uf: "PR", municipio: "", residuo: "", porte: "",
                  soDisposicao: false, pagina: 1, ufs: ["PR"], ufsComprador: ["PR"] };
 const $ = id => document.getElementById(id);

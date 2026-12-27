@@ -31,6 +31,12 @@ duas ordens. A coluna "posicao" repete a ordem escolhida em
 config.RANKING_PADRAO e fica vazia para quem só aparece na outra; é ela que
 o app e as planilhas usam.
 
+Material equivalente (DECISOES.md, D17): além do código exato, procuramos quem
+recebe OUTRO código da mesma família (pipeline/familias.py). Eles entram com
+equivalente = 1, até MAX_EQUIVALENTES por oferta, sempre DEPOIS dos do código
+exato na coluna "posicao". cod_comprador é o código que o comprador recebe
+(igual a cod_residuo quando equivalente = 0): use-o para juntar com demandas.
+
 Marcamos também ja_atende = 1 quando o destinador já recebe desse gerador,
 para o time comercial não "vender" algo que já acontece.
 
@@ -48,10 +54,11 @@ import numpy as np
 import pandas as pd
 
 import config
-from pipeline import geo
+from pipeline import familias, geo
 
 ANO_CORTE = config.ANO_CORTE   # só ofertas e demandas declaradas a partir deste ano
 MAX_SUGESTOES = 5              # recuperadores sugeridos por oferta, em cada ordem
+MAX_EQUIVALENTES = 3           # a mais, com material equivalente (outro código)
 CHAVE = ["cnpj", "cod_residuo"]
 
 
@@ -64,8 +71,9 @@ def posicoes(c: pd.DataFrame, ordem: list[str], crescente: list[bool]) -> pd.Ser
     return c.groupby(CHAVE).cumcount().add(1).reindex(c.index)
 
 
-def ranquear(c: pd.DataFrame) -> pd.DataFrame:
-    """Recebe os candidatos de um código de resíduo e devolve os que ficam."""
+def ranquear(c: pd.DataFrame, maximo: int) -> pd.DataFrame:
+    """Recebe os candidatos de um código de resíduo e devolve os que ficam:
+    os `maximo` melhores em pelo menos uma das duas ordens."""
     c = c[c.cnpj != c.cnpj_destinador].copy()                  # sem autocasamento
     c["proximidade"] = 1
     c.loc[c.uf == c.uf_dest, "proximidade"] = 2
@@ -78,11 +86,51 @@ def ranquear(c: pd.DataFrame) -> pd.DataFrame:
                                   [False, True, False, False])
     c["posicao_km"] = posicoes(c, ["faixa_km", "intermediario", "n_geradores", "qtd_t_recente",
                                    "distancia_km"], [True, True, False, False, True])
-    return c[(c.posicao_admin <= MAX_SUGESTOES) | (c.posicao_km <= MAX_SUGESTOES)]
+    for k in ["posicao_admin", "posicao_km"]:
+        c[k] = c[k].where(c[k] <= maximo)
+    return c[c.posicao_admin.notna() | c.posicao_km.notna()]
+
+
+def candidatos_equivalentes(o: pd.DataFrame, cod: str, dem_por_cod: dict) -> pd.DataFrame | None:
+    """Ofertas do código `cod` x quem recebe outro código da mesma família.
+    Quem já recebe o código exato fica de fora (já é candidato normal), e cada
+    empresa entra uma vez, pelo código em que atende mais geradores."""
+    fam = familias.FAMILIA_DO_CODIGO.get(cod)
+    irmaos = [dem_por_cod[k] for k in familias.FAMILIAS[fam][1]
+              if k != cod and k in dem_por_cod] if fam else []
+    if not irmaos:
+        return None
+    d = pd.concat(irmaos)
+    if cod in dem_por_cod:
+        d = d[~d.cnpj_destinador.isin(dem_por_cod[cod].cnpj_destinador)]
+    d = (d.sort_values(["intermediario", "n_geradores", "qtd_t_recente"], ascending=[True, False, False])
+         .drop_duplicates("cnpj_destinador"))
+    return o.merge(d.drop(columns="cod_residuo"), how="cross") if len(d) else None
+
+
+def casar(o: pd.DataFrame, cod: str, dem_por_cod: dict) -> list[pd.DataFrame]:
+    """Sugestões para as ofertas de um código: exatas e, depois, equivalentes."""
+    partes = []
+    exatos = None
+    if cod in dem_por_cod:
+        exatos = ranquear(o.merge(dem_por_cod[cod], on="cod_residuo"), MAX_SUGESTOES)
+        partes.append(exatos.assign(equivalente=0))
+    eq = candidatos_equivalentes(o, cod, dem_por_cod)
+    if eq is not None:
+        eq = ranquear(eq, MAX_EQUIVALENTES)
+        for k in ["posicao_admin", "posicao_km"]:      # continua a numeração dos exatos
+            if exatos is not None:
+                eq[k] += eq.cnpj.map(exatos.groupby("cnpj")[k].max()).fillna(0)
+        partes.append(eq.assign(equivalente=1))
+    return partes
 
 
 def main():
     con = sqlite3.connect(config.BANCO)
+    familias.conferir(dict(con.execute("SELECT cod_residuo, perigoso FROM residuos")))
+    pd.DataFrame([(k, nome, c) for k, (nome, cods) in familias.FAMILIAS.items() for c in cods],
+                 columns=["familia", "nome", "cod_residuo"]).to_sql(
+        "familias", con, index=False, if_exists="replace")
     inativas = "(SELECT cnpj FROM empresas WHERE ativa = 0)"   # D16
     of = pd.read_sql(f"""
         SELECT cnpj, cod_residuo, uf, municipio
@@ -109,10 +157,10 @@ def main():
 
     # Um código de resíduo por vez, para não montar o produto cartesiano inteiro
     partes = []
+    dem["cod_comprador"] = dem["cod_residuo"]
     dem_por_cod = dict(tuple(dem.groupby("cod_residuo")))
     for cod, o in of.groupby("cod_residuo"):
-        if cod in dem_por_cod:
-            partes.append(ranquear(o.merge(dem_por_cod[cod], on="cod_residuo")))
+        partes += casar(o, cod, dem_por_cod)
     c = pd.concat(partes, ignore_index=True)
 
     # Já existe relação entre os dois? (destinador já recebe desse gerador)
@@ -121,12 +169,10 @@ def main():
                         FROM destinacoes WHERE length(cnpj_gerador) = 14""", con)
     c = c.merge(ja, on=["cnpj", "cnpj_destinador"], how="left").fillna({"ja_atende": 0})
 
-    for k in ["admin", "km"]:
-        c[f"posicao_{k}"] = c[f"posicao_{k}"].where(c[f"posicao_{k}"] <= MAX_SUGESTOES)
     c["posicao"] = c[f"posicao_{config.RANKING_PADRAO}"]
     out = c[["cnpj", "cod_residuo", "posicao", "posicao_admin", "posicao_km",
              "cnpj_destinador", "proximidade", "distancia_km", "qtd_t_recente",
-             "ja_atende"]].rename(
+             "ja_atende", "equivalente", "cod_comprador"]].rename(
         columns={"cnpj": "cnpj_gerador", "qtd_t_recente": "dest_qtd_t_recente"})
     for col in ["posicao", "posicao_admin", "posicao_km"]:
         out[col] = out[col].astype("Int64")
@@ -143,6 +189,10 @@ def main():
     print(f"casamentos: {len(out):,} linhas ({len(padrao):,} na ordem padrão "
           f"'{config.RANKING_PADRAO}') para "
           f"{padrao[['cnpj_gerador', 'cod_residuo']].drop_duplicates().shape[0]:,} ofertas")
+    n = lambda d: d[["cnpj_gerador", "cod_residuo"]].drop_duplicates().shape[0]
+    eq = padrao[padrao.equivalente == 1]
+    print(f"material equivalente: {len(eq):,} sugestões para {n(eq):,} ofertas; "
+          f"{n(eq[eq.posicao == 1]):,} ofertas não tinham comprador do código exato")
     top = out[out.posicao_admin.eq(1) | out.posicao_km.eq(1)]
     a = top[top.posicao_admin.eq(1)].set_index(["cnpj_gerador", "cod_residuo"]).cnpj_destinador
     k = top[top.posicao_km.eq(1)].set_index(["cnpj_gerador", "cod_residuo"]).cnpj_destinador

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equipe · Bolsa de Resíduos</title>
+<meta name="robots" content="noindex">
+<!-- Área da equipe: entrada com senha e pedidos recebidos (app/equipe.py). -->
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23422ad5'/><path d='M9 13l7-6 7 6M9 19l7 6 7-6' fill='none' stroke='white' stroke-width='3'/></svg>">
+<script>try { const t = localStorage.getItem("tema"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+</head>
+<body class="bg-base-200 min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-5 flex flex-col gap-4">
+  <header class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-bold">Área da equipe</h1>
+    <div class="flex flex-wrap gap-2"><a class="btn btn-sm" href="/">Página pública</a><button type="button" class="btn btn-sm" id="tema"></button><button type="button" class="btn btn-sm" id="sair" hidden>Sair</button></div>
+  </header>
+  <main>
+    <form id="entrar" class="card bg-base-100 border border-linha max-w-sm mx-auto mt-10" hidden><div class="card-body gap-3">
+      <label class="flex flex-col gap-1"><span class="text-sm font-medium">Senha da equipe</span><input type="password" id="senha" class="input w-full" autocomplete="current-password"></label>
+      <p role="alert" class="text-sm font-medium" id="erro" hidden></p>
+      <button class="btn btn-primary">Entrar</button></div></form>
+    <div id="dentro" class="flex flex-col gap-4" hidden>
+      <p><a class="btn btn-primary btn-sm" href="/listas">Abrir as listas completas</a></p>
+      <h2 class="text-lg font-bold"><span id="contagem" role="status"></span></h2>
+      <ul id="pedidos" class="flex flex-col gap-3"></ul>
+    </div>
+  </main>
+</div>
+<script src="/static/comum.js"></script>
+<script>
+const PERFIL = { tenho: "Tem resíduo", compro: "Quer comprar", transporto: "Transporta", correcao: "Correção de dados" };
+const enviar = (rota, method, corpo) => fetch(rota, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo || {}) });
+function carregar() {
+  fetch("/api/equipe/pedidos").then(r => {
+    $("entrar").hidden = r.status !== 401; $("dentro").hidden = $("sair").hidden = !r.ok;
+    if (r.status === 401) { $("senha").focus(); return; }
+    return soOk(r).then(desenhar);
+  }).catch(() => { $("dentro").hidden = false; $("contagem").textContent = "Não foi possível carregar os pedidos."; });
+}
+const contato = (tel, email) => [tel && `<a class="link" href="tel:${esc(tel.replace(/\D/g, ""))}">${esc(tel)}</a>`, email && `<a class="link" href="mailto:${esc(email)}">${esc(email)}</a>`].filter(Boolean).join(" · ");
+function desenhar(l) {
+  const novos = l.filter(p => p.situacao === "novo").length;
+  $("contagem").textContent = l.length ? `${plural(l.length, "pedido", "pedidos")}, ${plural(novos, "novo", "novos")}` : "Nenhum pedido ainda.";
+  $("pedidos").innerHTML = l.map(p => `<li class="card bg-base-100 border border-linha"><div class="card-body p-4 gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-2"><span><b>${esc(PERFIL[p.perfil] || p.perfil)}</b>${p.material ? " · " + esc(p.material) : ""}${p.local ? " · " + esc(p.local) : ""}
+      <span class="info">${esc(p.criado_em.replace(/^(\d+)-(\d+)-(\d+) (\d+:\d+).*/, "$3/$2/$1 às $4"))}</span></span>
+      <span class="flex gap-2"><select class="select select-sm w-36" data-id="${p.id}" aria-label="Situação do pedido">${["novo", "em contato", "concluído"].map(s => `<option${s === p.situacao ? " selected" : ""}>${s}</option>`).join("")}</select>
+      <button type="button" class="btn btn-sm" data-apagar="${p.id}">Apagar</button></span></div>
+    <div class="grid md:grid-cols-2 gap-4 text-sm"><div><div class="text-xs font-bold text-base-content/70">Quem pediu</div><b>${esc(p.nome)}</b>${p.empresa ? " · " + esc(p.empresa) : ""}<br>${contato(p.telefone, p.email)}</div>
+      ${p.alvo ? `<div><div class="text-xs font-bold text-base-content/70">Quer falar com (${esc(p.alvo_papel)})</div><b>${esc(titulo(p.alvo.razao_social))}</b> · ${esc(titulo(p.alvo.municipio))}/${esc(p.alvo.uf)}<br>${contato(p.alvo.telefone1, p.alvo.email) || "sem contato liberado" + (p.alvo.contato_omitido ? ": " + esc(p.alvo.contato_omitido) : "")}<br>CNPJ ${esc(cnpjFmt(p.alvo_cnpj))}</div>` : ""}</div>
+    ${p.mensagem ? `<p class="text-sm whitespace-pre-wrap break-words border-l-2 border-linha pl-3">${esc(p.mensagem)}</p>` : ""}</div></li>`).join("");
+}
+$("entrar").addEventListener("submit", e => { e.preventDefault(); $("erro").hidden = true;
+  enviar("/api/entrar", "POST", { senha: $("senha").value }).then(async r => {
+    if (!r.ok) { $("erro").textContent = (await r.json()).erro; $("erro").hidden = false; $("senha").select(); return; }
+    $("senha").value = "";
+    if (new URLSearchParams(location.search).get("ir") === "/listas") location.href = "/listas"; else carregar();
+  }).catch(() => { $("erro").textContent = "Não foi possível entrar agora."; $("erro").hidden = false; }); });
+$("sair").onclick = () => enviar("/api/sair", "POST").then(() => { location.href = "/"; });
+$("pedidos").addEventListener("change", e => { if (e.target.dataset.id) enviar("/api/equipe/pedidos/" + e.target.dataset.id, "POST", { situacao: e.target.value }).then(carregar); });
+$("pedidos").addEventListener("click", e => { const id = e.target.dataset.apagar;
+  if (id && confirm("Apagar este pedido e os dados de contato? Não dá para desfazer.")) enviar("/api/equipe/pedidos/" + id, "DELETE").then(carregar); });
+carregar();
+</script>
+</body>
+</html>

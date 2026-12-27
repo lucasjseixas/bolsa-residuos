@@ -17,6 +17,7 @@ e contagem_cnae.csv: TODOS os estabelecimentos ativos das UFs do recorte por
 UF e classe da CNAE principal, mantidos ou não. É o denominador da aba de
 calibração do passo 9 (sem ele, a taxa de quem está fora do filtro sai
 inflada, porque só sobrariam os que aparecem no Ibama).
+Se mudar a edição (config.RECEITA_EDICAO), os parciais são refeitos sozinhos.
 Se mudar o recorte ou as CNAEs no config, rode com --refazer: sem ele, os
 parciais estab_<i>.csv já prontos não são refeitos.
 
@@ -99,6 +100,14 @@ def tabela_codigos(nome_zip: str, destino: str) -> None:
 
 
 def main():
+    # Parciais de outra edição não servem: refaz tudo quando a edição muda.
+    marca = config.INTERMEDIARIOS / "edicao_receita.txt"
+    refazer = ("--refazer" in sys.argv or not marca.exists()
+               or marca.read_text().strip() != config.RECEITA_EDICAO)
+    if refazer:
+        for i in range(10):
+            (config.INTERMEDIARIOS / f"estab_{i}.csv").unlink(missing_ok=True)
+        marca.write_text(config.RECEITA_EDICAO)
     tabela_codigos("Cnaes.zip", "cnaes.csv")
     tabela_codigos("Municipios.zip", "municipios.csv")
 
@@ -114,7 +123,7 @@ def main():
         zip_i = config.BRUTOS_RECEITA / f"Estabelecimentos{i}.zip"
         parcial = config.INTERMEDIARIOS / f"estab_{i}.csv"
         cont_i = config.INTERMEDIARIOS / f"contagem_{i}.csv"
-        if parcial.exists() and cont_i.exists() and "--refazer" not in sys.argv:
+        if parcial.exists() and cont_i.exists():
             continue
         if not zip_i.exists():
             faltando.append(zip_i.name)

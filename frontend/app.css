@@ -1,0 +1,281 @@
+/* Estilo da tela. Gera app/static/app.css:  npm run css
+   Componentes e cores vêm do daisyUI, temas padrão (light e dark, conforme o
+   sistema). Para testar outro tema, acrescente-o em "themes" e ponha
+   data-theme="nome" no <html>. Aqui só fica o que o daisyUI não cobre, sempre
+   com as cores do tema (var(--color-*)): nada de cor fixa. */
+@import "tailwindcss" source(none);
+@source "../app/static/*.html";
+@source "../app/static/comum.js";
+@plugin "daisyui" {
+  themes: light --default, dark --prefersdark;
+  logs: false;
+}
+
+/* Tema escuro padrão, com a cor principal um pouco mais fechada: a original dá
+   contraste de 4,1 com o texto branco; o mínimo (WCAG AA) é 4,5. */
+@plugin "daisyui/theme" {
+  name: "dark";
+  prefersdark: true;
+  color-scheme: dark;
+  --color-primary: oklch(52% 0.233 277.117);
+  /* Mais distância entre fundo, cartão e título: no padrão os três quase se confundem */
+  --color-base-100: oklch(29% 0.018 253);
+  --color-base-200: oklch(20% 0.014 253);
+  --color-base-300: oklch(37% 0.022 253);
+  --color-base-content: oklch(94% 0.012 253);
+}
+
+/* Linha divisória que aparece nos dois temas, e o rosa do daisyUI para o mouse:
+   "realce" (tinta de fundo) e "realce-forte" (botão; escurecido para o texto branco ler) */
+@theme inline {
+  --color-linha: color-mix(in oklab, var(--color-base-content) 24%, var(--color-base-100));
+  --color-realce: color-mix(in oklab, var(--color-secondary) 16%, var(--color-base-100));
+  --color-realce-forte: color-mix(in oklab, var(--color-secondary) 78%, black);
+}
+
+/* Identidade da página pública (<html class="vitrine">): creme, verde quase preto e
+   laranja de segurança só no que importa. As telas da equipe seguem no daisyUI padrão. */
+@font-face { font-family: "Archivo"; src: url("/static/fontes/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+.vitrine {
+  --verde: oklch(25% .045 165); --creme: oklch(97% .014 95); --laranja: oklch(74% .18 50);
+  --destaque-texto: oklch(56% .17 45);
+  --font-sans: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --color-base-100: oklch(99.5% .005 95); --color-base-200: oklch(96% .016 95); --color-base-300: oklch(91.5% .022 95);
+  --color-base-content: oklch(24% .035 165);
+  --color-primary: oklch(30% .055 165); --color-primary-content: var(--creme);
+  --color-secondary: var(--laranja); --color-secondary-content: oklch(20% .035 60);
+  font-family: var(--font-sans);
+}
+.vitrine :is(h1, h2, #numeros dd, #regiao dd, .passos span) { font-weight: 850; font-stretch: 112%; letter-spacing: -.025em; }
+.vitrine .topo .btn:not(:hover) { background: transparent; color: inherit; border-color: color-mix(in oklab, currentColor 45%, transparent); box-shadow: none; }
+.vitrine .radio { border-color: color-mix(in oklab, var(--color-base-content) 65%, transparent); }
+@media (prefers-color-scheme: dark) { .vitrine:not([data-theme="light"]) {
+  --verde: oklch(15% .025 165); --destaque-texto: var(--laranja);
+  --color-base-100: oklch(26% .028 165); --color-base-200: oklch(19.5% .024 165); --color-base-300: oklch(34% .034 165);
+  --color-base-content: oklch(95% .014 95);
+  --color-primary: oklch(86% .06 150); --color-primary-content: oklch(20% .035 165);
+} }
+.vitrine[data-theme="dark"] {
+  --verde: oklch(15% .025 165); --destaque-texto: var(--laranja);
+  --color-base-100: oklch(26% .028 165); --color-base-200: oklch(19.5% .024 165); --color-base-300: oklch(34% .034 165);
+  --color-base-content: oklch(95% .014 95);
+  --color-primary: oklch(86% .06 150); --color-primary-content: oklch(20% .035 165);
+}
+
+@layer components {
+  .info { @apply block text-[.8125rem] text-base-content/75 mt-1; }
+  .cod { @apply font-semibold text-base-content/70; }
+  .num { @apply font-semibold; }
+  .grande { @apply text-base font-bold; }
+  .fraco { @apply text-base-content/70; }
+  .seta { @apply text-lg text-center text-base-content/50; }
+  .outros { @apply inline-block mt-1 text-left text-xs font-semibold cursor-pointer min-h-6; color: color-mix(in oklab, var(--color-primary) 42%, var(--color-base-content)); }
+  .outros:hover { @apply underline; }
+  .abre { @apply inline-block transition-transform; }
+  .aberta .abre { @apply rotate-90; }
+
+  /* Linha expandida */
+  .detalhe { @apply w-full basis-full cursor-default whitespace-normal pt-1 pb-4 pr-4 pl-3 md:pl-12; }
+  .detalhe h3 { @apply text-base font-bold mt-6 mb-2 pb-1 border-b-2 border-linha max-w-6xl; }
+  .detalhe h3:first-child { @apply mt-2; }
+  .detalhe .table { @apply max-w-6xl; }
+  .detalhe .table td { @apply align-top; }
+  .detalhe td.n { @apply w-10 font-semibold text-base-content/70; }
+  .detalhe td.km, .detalhe td.t { @apply w-24 text-right whitespace-nowrap; }
+  .detalhe td.dest { @apply w-48; }
+  .detalhe .rolagem { @apply max-h-105 overflow-auto; }
+
+  /* Seção da página pública: faixa de título e linhas bem separadas */
+  .secao { @apply bg-base-100 border-2 border-linha rounded-box overflow-hidden shadow-sm; }
+  .secao > header { @apply bg-base-300 border-b-2 border-linha px-5 py-4; }
+  .secao h3 { @apply text-xl font-bold; }
+  .secao > header p { @apply text-sm mt-1 text-base-content/85; }
+  .secao li { @apply flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4 border-b border-linha; }
+  .secao li:last-child { @apply border-b-0; }
+  .secao li:nth-child(even) { background: color-mix(in oklab, var(--color-base-200) 55%, var(--color-base-100)); }
+  .nome { @apply text-base font-bold; }
+  .onde { @apply block text-sm font-medium mt-1; }
+  .distancia { @apply text-sm font-bold whitespace-nowrap sm:min-w-32 sm:text-right; }
+  .borrado { @apply inline-block align-bottom select-none pointer-events-none blur-[5px] font-bold; }
+
+  /* Página inicial */
+  .faixa { @apply max-w-6xl mx-auto px-4; }
+  .icone { @apply shrink-0; }
+
+  /* Topo: foto (static/fotos/capa) sob um véu verde; sem foto, só o verde */
+  .topo { @apply relative isolate overflow-hidden; background: var(--verde); color: var(--creme); }
+  .topo > img { @apply absolute inset-0 -z-10 size-full object-cover; }
+  /* Tela estreita: o texto ocupa a foto toda, véu por igual. Larga: abre para a direita */
+  .topo:has(> img)::before { content: ""; @apply absolute inset-0; z-index: -5; background: linear-gradient(var(--verde), transparent 35%), color-mix(in oklab, var(--verde) 80%, transparent); }
+  @media (min-width: 1024px) {
+    .topo:has(> img)::before { background: linear-gradient(var(--verde), transparent 35%),
+      linear-gradient(90deg, color-mix(in oklab, var(--verde) 92%, transparent) 30%, color-mix(in oklab, var(--verde) 66%, transparent) 72%, color-mix(in oklab, var(--verde) 25%, transparent)); }
+  }
+  .marca { @apply flex items-center gap-2.5 font-bold text-lg leading-tight; }
+  .marca svg { @apply size-9 shrink-0; }
+  .chamada { @apply pt-14 pb-36 md:pt-24 md:pb-48; }
+  .chamada h1 { @apply text-[2.6rem] md:text-7xl max-w-5xl text-balance; line-height: .98; }
+  .chamada p { @apply text-lg md:text-xl mt-6 max-w-xl; }
+  .curto .chamada { @apply pt-10 pb-24; }
+  .curto .chamada h1 { @apply sr-only; }
+  .curto .chamada p { @apply hidden; }
+
+  /* Balcão: a busca, por cima da foto, com a pergunta numa aba */
+  .balcao { @apply relative -mt-20 pb-12 md:pb-16 flex flex-col gap-10; }
+  #form { @apply bg-base-100 rounded-box rounded-tl-none; box-shadow: 0 0 0 2px var(--color-primary), 8px 8px 0 2px var(--color-primary); }
+  #perfis { @apply relative grid md:grid-cols-3 md:divide-x divide-y md:divide-y-0 divide-linha; }
+  #perfis legend { @apply absolute bottom-full left-0 px-5 py-2.5 text-lg font-bold bg-secondary text-secondary-content rounded-t-box; margin-left: -2px; }
+  .opcao { @apply flex items-start gap-3 p-5 cursor-pointer has-checked:bg-realce has-focus-visible:outline-3 has-focus-visible:-outline-offset-3 has-focus-visible:outline-secondary; }
+  .opcao .radio { @apply mt-1.5; }
+  .opcao .icone { @apply size-10; color: var(--destaque-texto); }
+  #campos { @apply border-t border-linha; }
+
+  .bloco { @apply py-12 md:py-20; }
+  .vitrine h2:where(.bloco *, .bloco-titulo *) { @apply text-4xl md:text-5xl; }
+  .bloco-titulo { @apply flex flex-wrap items-end justify-between gap-x-8 gap-y-2; }
+  .bloco-titulo p { @apply text-base-content/80; }
+
+  .numeros { @apply relative isolate overflow-hidden; background: var(--verde); color: var(--creme); }
+  #fundo-mapa { @apply absolute -z-10 -right-24 top-1/2 -translate-y-1/2 w-[56rem] max-w-none; fill: color-mix(in oklab, var(--creme) 7%, transparent); }
+  #numeros { @apply py-14 md:py-20 grid gap-x-12 gap-y-8 lg:grid-cols-[6fr_5fr] items-center; }
+  #numeros > div { @apply flex flex-col-reverse justify-end; }
+  #numeros dd { @apply tabular-nums leading-none; }
+  #numeros dt { @apply mt-2; }
+  #numeros > div:first-child { @apply lg:row-span-3; }
+  #numeros > div:first-child dd { @apply text-8xl md:text-[11rem]; color: var(--laranja); }
+  #numeros > div:first-child dt { @apply text-xl; }
+  #numeros > div:not(:first-child) { @apply flex-row-reverse justify-end items-center gap-6 lg:border-b lg:pb-6 last:border-0 last:pb-0; border-color: color-mix(in oklab, var(--creme) 25%, transparent); }
+  #numeros > div:not(:first-child) dd { @apply text-5xl md:text-6xl min-w-28 md:min-w-36; }
+  #numeros > div:not(:first-child) dt { @apply mt-0 max-w-64; }
+
+  .passos { @apply grid gap-10 md:grid-cols-3 mt-10; }
+  .passos li { @apply border-t-4 border-primary pt-5; }
+  .passos span { @apply block text-7xl leading-none; color: var(--destaque-texto); }
+  .passos h3 { @apply text-2xl font-bold mt-4; }
+  .passos p { @apply mt-2 text-base-content/85; }
+
+  /* Materiais: placas de tamanhos diferentes. Texto sempre claro sobre fundo escuro */
+  #cartoes { @apply grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mt-8; }
+  #cartoes article { @apply relative isolate overflow-hidden rounded-box p-5 min-h-72 flex flex-col justify-end; background: var(--placa, oklch(33% .055 165)); color: var(--creme); }
+  #cartoes article:is(:nth-child(1), :nth-child(6), :nth-child(7), :nth-child(8)) { @apply lg:col-span-2; }
+  #cartoes article:nth-child(3n + 2) { --placa: oklch(41% .1 45); }
+  #cartoes article:nth-child(3n) { --placa: oklch(38% .06 115); }
+  #cartoes img { @apply absolute inset-0 -z-10 size-full object-cover; }
+  #cartoes .com-foto::before { content: ""; @apply absolute inset-0 -z-10; background: linear-gradient(to top, oklch(17% .03 165 / .95) 35%, oklch(17% .03 165 / .25)); z-index: -5; }
+  #cartoes .icone { @apply absolute -z-10 -right-6 -top-6 size-44 opacity-25; }
+  #cartoes h3 { @apply text-2xl font-bold leading-tight; }
+  #cartoes ul { @apply flex flex-wrap gap-1.5 mt-4; }
+  #cartoes button { @apply text-left text-sm font-semibold px-3 py-1.5 rounded-field cursor-pointer border; background: oklch(17% .03 165 / .55); border-color: color-mix(in oklab, var(--creme) 45%, transparent); }
+
+  #mapa path[data-regiao] { fill: color-mix(in oklab, var(--laranja) var(--forca), var(--color-base-100)); cursor: pointer; transition: fill .2s; }
+  #mapa path[data-regiao].escolhida { fill: var(--color-primary); }
+  #mapa .divisas { fill: none; stroke: var(--color-primary); stroke-width: 2.5; stroke-linecap: round; pointer-events: none; }
+  #mapa g { cursor: pointer; }
+  #mapa rect { fill: var(--color-base-100); stroke: var(--color-primary); stroke-width: 1.5; }
+  #mapa text { font: 700 16px var(--font-sans); text-anchor: middle; fill: var(--color-base-content); }
+  #mapa .escolhida rect { fill: var(--laranja); }
+  #mapa .escolhida text { fill: var(--color-secondary-content); }
+  #regiao h3 { @apply text-3xl font-bold; }
+  #regiao dl { @apply my-4; }
+  #regiao dl > div { @apply flex flex-row-reverse justify-end items-center gap-4 py-3 border-t border-linha; }
+  #regiao dd { @apply text-3xl whitespace-nowrap min-w-24; }
+  #regiao .btn { @apply mt-5; }
+
+  /* Blocos que entram deslizando (deslizar(), no inicio.html). Sem isto na impressão e para quem pede menos movimento. */
+  #sobre { overflow-x: clip; }
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .desliza { transition: opacity .6s, translate .7s cubic-bezier(.2, .8, .2, 1); }
+    .fora { opacity: 0; translate: 6rem 0; }
+    #mapa.fora { translate: -6rem 0; }
+  }
+
+  #perguntas details { @apply border-t-2 border-primary last:border-b-2; }
+  #perguntas summary { @apply py-5 text-lg font-bold cursor-pointer; }
+  #perguntas details p { @apply pb-6 text-base-content/85 max-w-2xl; }
+  .rodape { background: var(--verde); color: var(--creme); }
+
+  /* Menu de materiais */
+  .menu-cap { @apply sticky top-0 z-10 px-3 py-2 text-base font-bold bg-base-300 text-base-content border-y border-linha; }
+  .menu-cap:first-child { @apply border-t-0; }
+  .menu-op { @apply flex items-center gap-2 pl-5 pr-3 py-1.5 cursor-pointer text-sm; }
+  .menu-op:hover, .menu-op[aria-selected="true"] { @apply bg-realce; }
+  .menu-op.filho { @apply pl-10; }
+}
+
+/* Em que modos o elemento aparece: .so-g .so-r .so-p .so-t (pode ter mais de uma) */
+body[data-modo="g"] [class*="so-"]:not(.so-g), body[data-modo="r"] [class*="so-"]:not(.so-r),
+body[data-modo="p"] [class*="so-"]:not(.so-p), body[data-modo="t"] [class*="so-"]:not(.so-t) { display: none !important; }
+
+/* Tabulator com as cores do tema. Fora de @layer: o CSS dele também está fora. */
+.tabulator { border: 0; background: var(--color-base-100); font-size: .875rem; }
+.tabulator .tabulator-header { background: var(--color-base-300); color: var(--color-base-content); border-bottom: 2px solid var(--color-linha); }
+.tabulator .tabulator-header .tabulator-col { background: transparent; border-right: 1px solid var(--color-linha); }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-content { padding: .85rem .75rem; }
+.tabulator .tabulator-header .tabulator-col .tabulator-col-title { font-weight: 700; font-size: 1rem; white-space: normal; }
+.tabulator .tabulator-header .tabulator-col.tabulator-sortable.tabulator-col-sorter-element:hover { background: var(--color-realce); }
+.tabulator .tabulator-tableholder, .tabulator .tabulator-tableholder .tabulator-table { background: var(--color-base-100); color: var(--color-base-content); }
+.tabulator-row { background: var(--color-base-100); color: var(--color-base-content); border-bottom: 1px solid var(--color-linha); cursor: pointer; }
+.tabulator-row.tabulator-row-even { background: color-mix(in oklab, var(--color-base-200) 55%, var(--color-base-100)); }
+.tabulator-row.aberta { background: var(--color-base-100) !important; box-shadow: inset 4px 0 0 var(--color-primary); }
+.tabulator-row .tabulator-cell { border-right: 1px solid var(--color-linha); padding: .9rem .75rem; line-height: 1.45; vertical-align: top; white-space: normal; }
+.tabulator .tabulator-tableholder .tabulator-placeholder .tabulator-placeholder-contents { white-space: normal; color: var(--color-base-content); font-weight: 400; font-size: .875rem; }
+.tabulator .tabulator-alert { background: color-mix(in oklab, var(--color-base-content) 15%, transparent); }
+.tabulator .tabulator-alert .tabulator-alert-msg, .tabulator .tabulator-alert .tabulator-alert-msg.tabulator-alert-state-msg {
+  background: var(--color-base-100); color: var(--color-base-content); border: 1px solid var(--color-linha); border-radius: var(--radius-box); font-weight: 500; }
+
+.tabulator .tabulator-header .tabulator-col .tabulator-col-title { text-overflow: clip; line-height: 1.25; }
+.tabulator-row .tabulator-cell.seta { padding-left: 0; padding-right: 0; text-align: center; }
+
+/* Paginação: fica fora da grade (leitor de tela) e com alvos de toque decentes */
+.paginas { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem; padding: .5rem .75rem;
+  border-top: 1px solid var(--color-linha); background: var(--color-base-200); font-size: .875rem; }
+.paginas .tabulator-pages { display: inline-flex; gap: .35rem; }
+.paginas .tabulator-page, .paginas .tabulator-page-size { min-width: 2rem; height: 2rem; padding: 0 .6rem; cursor: pointer;
+  background: var(--color-base-100); color: var(--color-base-content); border: 1px solid var(--color-linha); border-radius: var(--radius-field); }
+
+.paginas .tabulator-page:disabled { opacity: .5; cursor: default; }
+.paginas .tabulator-page.active { background: var(--color-primary); color: var(--color-primary-content); border-color: var(--color-primary); }
+
+/* Mouse em cima: rosa. Só onde existe mouse, para não "grudar" no toque do celular. */
+@media (hover: hover) {
+  .tabulator-row:not(.aberta):hover, .secao li:hover { background: var(--color-realce) !important; box-shadow: inset 4px 0 0 var(--color-secondary); }
+  .btn:not(:disabled):hover, .paginas .tabulator-page:not(:disabled):hover {
+    background: var(--color-realce-forte); border-color: var(--color-realce-forte); color: white; }
+  #cartoes button:hover { background: var(--laranja); color: var(--color-secondary-content); border-color: var(--laranja); }
+  #mapa path[data-regiao]:not(.escolhida):hover { fill: color-mix(in oklab, var(--laranja) 85%, var(--color-base-content)); }
+  .opcao:hover { background: var(--color-realce); }
+  .tab:not([aria-selected="true"]):hover { background: var(--color-realce); }
+  .detalhe .table tr:hover td { background: var(--color-realce); }
+  .empresa:hover, .outros:hover { text-decoration-color: var(--color-secondary); text-decoration-thickness: 2px; }
+}
+
+/* Celular: filtros recolhidos e cada linha vira um cartão, sem rolagem lateral */
+@media (max-width: 767px) {
+  body:not(.filtros-abertos) .filtro-extra { display: none !important; }
+  .tabulator, .tabulator .tabulator-tableholder { height: auto !important; max-height: none !important; min-height: 0 !important; overflow: visible !important; }
+  .tabulator .tabulator-header, .tabulator-row .tabulator-col-resize-handle, .tabulator-row .tabulator-cell[tabulator-field="seta"] { display: none !important; }
+  .tabulator .tabulator-tableholder .tabulator-table { display: block; width: 100%; min-width: 0 !important; }
+  .tabulator-row { height: auto !important; padding: .75rem 0; }
+  .tabulator-row .tabulator-cell { display: block; border-right: 0; width: 100% !important; min-width: 0 !important; height: auto !important; min-height: 0 !important; padding: .15rem .9rem; text-align: left !important; }
+  .tabulator-row .tabulator-cell[style*="display: none"] { display: none !important; }
+  .tabulator-row .tabulator-cell::before { color: color-mix(in oklab, currentColor 70%, transparent); font-size: .75rem; }
+  #tabela [tabulator-field="toneladas"]::before { content: "Quantidade por ano: "; }
+  #tabela [tabulator-field="destino"]::before { content: "Hoje vai para: "; }
+  #tabela [tabulator-field="comprador"]::before { content: "Quem pode comprar"; display: block; }
+  #tabela [tabulator-field="km"]::before { content: "Distância: "; }
+  #tabela-rec [tabulator-field="n_residuos"]::before { content: "Recebe "; }
+  #tabela-rec [tabulator-field="n_geradores"]::before { content: "Geradores no PR: "; }
+  #tabela-rec [tabulator-field="toneladas"]::before { content: "Total por ano nesses geradores: "; }
+  #tabela-rec [tabulator-field="km_min"]::before, #tabela-pot [tabulator-field="km_min"]::before { content: "Mais perto: "; }
+  #tabela-pot [tabulator-field="material"]::before { content: "Poderia usar: "; }
+  #tabela-pot [tabulator-field="n_geradores"]::before { content: "Geradores perto: "; }
+  #tabela-transp [tabulator-field="n_clientes_pr"]::before { content: "Geradores do PR com quem trabalha: "; }
+  #tabela-transp [tabulator-field="ano_ultimo"]::before { content: "Última declaração: "; }
+  .detalhe { padding-right: .9rem; }
+  .detalhe .table tr { display: flex; flex-wrap: wrap; column-gap: .75rem; padding: .4rem 0; border-bottom: 1px solid var(--color-linha); }
+  .detalhe .table td, .detalhe td.km, .detalhe td.t, .detalhe td.dest, .detalhe td.n { width: auto; padding: 0; border: 0; text-align: left; }
+  .detalhe .table td:has(.empresa) { flex: 1 1 80%; }
+  .detalhe .rolagem { max-height: none; }
+  .paginas { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: .01ms !important; animation-duration: .01ms !important; } }
