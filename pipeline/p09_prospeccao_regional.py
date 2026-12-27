@@ -189,12 +189,18 @@ def oportunidades(con, municipios: list[str], tem_emp: bool) -> pd.DataFrame:
                d.n_geradores AS comprador_n_geradores, ROUND(d.qtd_t_recente, 1) AS comprador_t_3anos,
                d.operacoes,
                CASE d.intermediario WHEN 1 THEN 'Sim' ELSE 'Não' END AS comprador_intermediario,
-               CASE c.ja_atende WHEN 1 THEN 'Sim' ELSE 'Não' END AS ja_atende {contato}
+               CASE c.equivalente WHEN 1 THEN c.cod_comprador ELSE '' END AS codigo_equivalente,
+               CASE c.ja_atende WHEN 1 THEN 'Sim' ELSE 'Não' END AS ja_atende,
+               tr.razao_social AS transportadora,
+               CASE ts.nivel WHEN 1 THEN 'já transportou para este gerador' WHEN 2 THEN 'recebe resíduo deste gerador (provável)'
+                             WHEN 3 THEN 'trabalha com empresas do município' WHEN 4 THEN 'trabalha com empresas a até 50 km' END AS transp_motivo {contato}
         FROM ofertas o
         JOIN residuos r USING (cod_residuo)
         JOIN casamentos c ON c.cnpj_gerador = o.cnpj AND c.cod_residuo = o.cod_residuo
                          AND c.posicao <= 3
-        JOIN demandas d ON d.cnpj_destinador = c.cnpj_destinador AND d.cod_residuo = c.cod_residuo
+        JOIN demandas d ON d.cnpj_destinador = c.cnpj_destinador AND d.cod_residuo = c.cod_comprador
+        LEFT JOIN transporte_sugestoes ts ON ts.cnpj_gerador = o.cnpj AND ts.perigoso = o.perigoso AND ts.posicao = 1
+        LEFT JOIN transporte_perfil tr ON tr.cnpj = ts.cnpj_transportador
         {junta}
         WHERE o.ano_ultimo >= {ANO} AND o.uf = ? AND o.municipio IN ({marc})
         ORDER BY (o.destino_atual = 'disposicao') DESC, (o.volume_suspeito = 0) DESC,
@@ -210,7 +216,9 @@ OPORT_COLUNAS = {
     "distancia_km": "Distância (km)", "comprador_n_geradores": "Comprador atende quantos geradores",
     "comprador_t_3anos": "Comprador recebeu (t, 3 anos)", "operacoes": "Operações do comprador",
     "comprador_intermediario": "Comprador é intermediário (R12)",
-    "ja_atende": "Já recebe deste gerador", "tel_gerador": "Telefone gerador",
+    "codigo_equivalente": "Material equivalente: recebe o código",
+    "ja_atende": "Já recebe deste gerador", "transportadora": "Transportadora sugerida",
+    "transp_motivo": "Por que esta transportadora", "tel_gerador": "Telefone gerador",
     "email_gerador": "E-mail gerador", "tel_comprador": "Telefone comprador",
     "email_comprador": "E-mail comprador", "cnpj_gerador": "CNPJ gerador",
     "cnpj_comprador": "CNPJ comprador",

@@ -1,0 +1,1009 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Listas completas · Bolsa de Resíduos</title>
+<!--
+  Área da equipe (exige senha): as quatro listas completas, com contatos.
+  Quatro modos ("Ver por"):
+
+  Quem tem o resíduo (geradores)
+    Cada linha = um resíduo ofertado por um gerador do PR + o melhor comprador
+    sugerido (/api/oportunidades?um_por_residuo=1). Clicar na linha abre os
+    demais compradores (/api/oportunidades/outros). Paginação e ordem no servidor.
+
+  Quem recupera (recuperadores)
+    Cada linha = um recuperador e quantos geradores do PR poderiam abastecê-lo
+    (/api/recuperadores, lista inteira; paginação e ordem no navegador).
+    Clicar na linha abre esses geradores (/api/recuperadores/<cnpj>/geradores).
+
+  Quem poderia usar (demanda potencial, pelo CNAE)
+    Cada linha = uma indústria x um material que o ramo dela costuma usar, sem
+    declaração ao Ibama (/api/potenciais, paginação no servidor). É hipótese,
+    e a tela diz isso. Clicar na linha abre os geradores a até 100 km.
+
+  Transportadoras
+    Cada linha = uma transportadora do Ibama e quantos geradores do PR já
+    atendeu (/api/transportadores, lista inteira). Clicar abre os clientes.
+
+  O filtro de resíduo aceita um código ou uma família de material (fam:vidro) e
+  continua valendo ao trocar de modo. A linha aberta de um gerador tem atalhos
+  para os dois últimos modos já filtrados.
+
+  Em todos, clicar no nome de uma empresa abre a ficha com os contatos
+  liberados, e o menu de resíduo tem busca e contagem. O modo fica no
+  endereço (#recuperadores, #potenciais, #transportadoras) para compartilhar.
+
+  Usabilidade (DECISOES.md, D24): o endereço guarda modo e filtros (Voltar e link
+  funcionam); filtros ativos viram etiquetas; tudo funciona pelo teclado; no
+  celular os filtros recolhem e cada linha vira um cartão (só CSS).
+
+  Visual: Tailwind + daisyUI. As classes são compiladas de frontend/app.css para
+  app/static/app.css; depois de usar uma classe nova aqui, rode "npm run css".
+-->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabulator/6.3.1/css/tabulator.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23422ad5'/><path d='M9 13l7-6 7 6M9 19l7 6 7-6' fill='none' stroke='white' stroke-width='3'/></svg>">
+<script>
+  // Tema escolhido antes; sem escolha, vale o do sistema. Fica aqui em cima para não piscar.
+  try { const t = localStorage.getItem("tema"); if (t) document.documentElement.dataset.theme = t; } catch {}
+</script>
+</head>
+<body data-modo="g" class="bg-base-200 min-h-screen">
+<div class="max-w-[1400px] mx-auto px-4 py-5 flex flex-col gap-3">
+  <a href="#resultados" class="btn btn-sm btn-primary sr-only focus:not-sr-only">Ir para os resultados</a>
+  <header class="flex items-start justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-bold">Listas completas</h1>
+      <p class="text-sm text-base-content/70 max-w-3xl mt-1">Quem tem, quem reaproveita, quem poderia usar e quem transporta resíduos no Paraná.</p>
+    </div>
+    <div class="flex flex-wrap justify-end gap-2 shrink-0"><a class="btn btn-sm" href="/equipe">Pedidos</a><a class="btn btn-sm" href="/">Página pública</a>
+      <button type="button" class="btn btn-sm" id="tema"></button></div>
+  </header>
+
+  <main class="flex flex-col gap-3">
+  <div role="tablist" aria-label="Ver por" class="tabs tabs-box bg-base-100 grid grid-cols-2 lg:flex w-full lg:w-fit">
+    <button type="button" role="tab" data-modo="g" aria-selected="true" class="tab h-auto py-2 px-4 flex-col items-start text-left text-base-content/80! aria-selected:bg-primary! aria-selected:text-primary-content!"><span class="font-semibold">Quem tem o resíduo</span><span class="text-xs opacity-80 in-aria-selected:opacity-100">geradores do PR</span></button>
+    <button type="button" role="tab" data-modo="r" aria-selected="false" class="tab h-auto py-2 px-4 flex-col items-start text-left text-base-content/80! aria-selected:bg-primary! aria-selected:text-primary-content!"><span class="font-semibold">Quem recupera</span><span class="text-xs opacity-80 in-aria-selected:opacity-100">compradores em PR, SC, SP e MS</span></button>
+    <button type="button" role="tab" data-modo="p" aria-selected="false" class="tab h-auto py-2 px-4 flex-col items-start text-left text-base-content/80! aria-selected:bg-primary! aria-selected:text-primary-content!"><span class="font-semibold">Quem poderia usar</span><span class="text-xs opacity-80 in-aria-selected:opacity-100">indústrias do ramo, a confirmar</span></button>
+    <button type="button" role="tab" data-modo="t" aria-selected="false" class="tab h-auto py-2 px-4 flex-col items-start text-left text-base-content/80! aria-selected:bg-primary! aria-selected:text-primary-content!"><span class="font-semibold">Transportadoras</span><span class="text-xs opacity-80 in-aria-selected:opacity-100">quem já atende o PR</span></button>
+  </div>
+
+  <div role="note" class="so-p alert bg-info/10 border-info/40"><span><b>Hipótese, não demanda confirmada.</b> São indústrias cujo ramo (CNAE) costuma usar o material, mas que não declararam ao Ibama que o recebem. Confirme com a empresa antes de oferecer.</span></div>
+  <div role="note" class="so-t alert bg-info/10 border-info/40"><span><b>Declarado</b>: a empresa informou ao Ibama que transportou para o gerador. <b>Provável</b>: ela recebe resíduo do gerador e faz coleta, mas não declarou o transporte. Abra um gerador para ver os resíduos dele e quais ela já recebe. CNAE não prova licença: confirme antes de contratar.</span></div>
+
+  <section class="card bg-base-100 border border-linha" aria-label="Filtros">
+   <div class="card-body p-4 gap-3">
+    <div class="flex flex-wrap items-end gap-x-4 gap-y-3">
+      <div class="relative w-full lg:w-96 flex flex-col gap-1">
+        <label for="residuo" class="text-xs font-medium text-base-content/70"><span class="so-g so-r so-t">Material ou resíduo</span><span class="so-p">Material</span></label>
+        <input id="residuo" type="text" autocomplete="off" class="input w-full pr-10" placeholder="Todos (ex.: sucata, papelão, 150107)"
+               role="combobox" aria-expanded="false" aria-controls="lista-residuos" aria-autocomplete="list">
+        <button type="button" class="btn btn-ghost btn-xs btn-square absolute right-2 bottom-2 z-10" id="limpar-residuo" aria-label="Limpar material" hidden>✕</button>
+        <div class="absolute top-full left-0 right-0 z-30 mt-1 max-h-96 overflow-auto rounded-box border border-linha bg-base-100 shadow-lg pb-1" id="lista-residuos" role="listbox" aria-label="Materiais" hidden></div>
+      </div>
+      <button type="button" class="btn w-full md:hidden" id="abrir-filtros" aria-expanded="false">Filtros</button>
+      <label class="filtro-extra w-full sm:w-64 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70"><span class="so-g">Nome do gerador ou comprador</span><span class="so-r">Nome do recuperador</span><span class="so-p">Nome da indústria</span><span class="so-t">Nome da transportadora</span></span>
+        <input id="busca" type="search" class="input w-full" placeholder="Comece a digitar ou use o CNPJ" title="Acha pelo começo de qualquer palavra do nome: pal encontra Palmeira"></label>
+      <label class="filtro-extra so-g so-t w-full sm:w-52 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70"><span class="so-g">Município do gerador</span><span class="so-t">Trabalha com gerador em</span></span>
+        <select id="municipio" class="select w-full"><option value="">Todos</option></select></label>
+      <label class="filtro-extra so-g w-full sm:w-52 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70">Porte do gerador</span>
+        <select id="porte" class="select w-full"><option value="">Todos</option><option value="pequeno">Micro e pequeno</option><option value="grande">Médio e grande</option></select></label>
+      <label class="filtro-extra so-t w-full sm:w-52 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70">Estado da transportadora</span>
+        <select id="uf-transp" class="select w-full"><option value="">Todos</option><option>PR</option><option>SC</option><option>SP</option><option>RS</option><option>MS</option><option>MG</option></select></label>
+      <label class="filtro-extra so-r so-p w-full sm:w-44 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70">Estado <span class="so-r">do recuperador</span><span class="so-p">da indústria</span></span>
+        <select id="uf-rec" class="select w-full"><option value="">Todos</option><option>PR</option><option>SC</option><option>SP</option><option>MS</option></select></label>
+      <label class="filtro-extra so-r so-p w-full sm:w-52 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70">Município <span class="so-r">do recuperador</span><span class="so-p">da indústria</span></span>
+        <select id="mun-rec" class="select w-full" disabled><option value="">Escolha o estado</option></select></label>
+      <label class="filtro-extra so-r w-full sm:w-64 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70">Como reaproveita</span>
+        <select id="operacao" class="select w-full"><option value="">Todos</option>
+          <option value="R1">Combustível / energia (coprocessamento)</option>
+          <option value="R3">Reciclagem de orgânicos (compostagem etc.)</option>
+          <option value="R4">Reciclagem de metais</option>
+          <option value="R5">Reciclagem de inorgânicos</option>
+          <option value="R9">Re-refino de óleo</option>
+          <option value="R2">Recuperação de solventes</option>
+          <option value="R10">Aplicação no solo</option>
+          <option value="R6">Ácidos e bases</option>
+          <option value="R7">Componentes</option>
+          <option value="R8">Catalisadores</option>
+          <option value="R11">Materiais de R1–R10</option>
+          <option value="R12">Repasse (intermediário)</option>
+          <option value="R13">Armazenamento (intermediário)</option></select></label>
+      <label class="filtro-extra so-r so-p w-full sm:w-52 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70">Porte <span class="so-r">do recuperador</span><span class="so-p">da indústria</span></span>
+        <select id="porte-rec" class="select w-full"><option value="">Todos</option><option value="pequeno">Micro e pequeno</option><option value="grande">Médio e grande</option></select></label>
+    </div>
+    <div class="filtro-extra flex flex-wrap items-center gap-x-5 gap-y-1">
+      <label class="so-p label text-sm text-base-content h-10" title="Desmarque para incluir empresas em que o ramo é só atividade secundária no CNPJ"><input type="checkbox" class="checkbox checkbox-sm" id="f-princ" checked> <span>Só atividade principal</span></label>
+      <label class="so-g so-r so-p label text-sm text-base-content h-10"><input type="checkbox" class="checkbox checkbox-sm" id="f-disp"> <span><span class="so-g">Só o que vai para aterro</span><span class="so-r so-p">Só geradores que mandam para aterro</span></span></label>
+      <label class="so-r label text-sm text-base-content h-10" title="Esconde quem só armazena ou repassa (R12/R13)"><input type="checkbox" class="checkbox checkbox-sm" id="f-interm"> <span>Ocultar intermediários</span></label>
+      <label class="so-t label text-sm text-base-content h-10" title="CNAE de coleta, tratamento ou transporte de perigosos. Não prova licença."><input type="checkbox" class="checkbox checkbox-sm" id="f-perig"> <span>Só com CNAE de resíduo perigoso</span></label>
+      <button type="button" class="so-g so-r btn btn-ghost btn-sm" id="abrir-mais" aria-expanded="false" aria-controls="mais">Mais filtros ▾</button>
+    </div>
+    <div class="so-g so-r filtro-extra flex flex-wrap items-end gap-x-4 gap-y-3 border-t border-linha pt-3" id="mais" hidden>
+      <label class="filtro-extra so-g w-full sm:w-48 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70">Toneladas/ano, no mínimo</span>
+        <input id="t-min" type="number" min="0" step="any" inputmode="decimal" class="input w-full"></label>
+      <label class="filtro-extra so-g so-r w-full sm:w-48 flex flex-col gap-1"><span class="text-xs font-medium text-base-content/70">Distância, no máximo (km)</span>
+        <input id="km-max" type="number" min="0" step="any" inputmode="decimal" class="input w-full"></label>
+    </div>
+   </div>
+  </section>
+
+  <h2 class="sr-only" id="resultados" tabindex="-1">Resultados</h2>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-sm text-base-content/70" id="contagem" role="status"></span>
+      <span class="flex flex-wrap gap-1.5" id="etiquetas" aria-label="Filtros ativos" role="group"></span>
+    </div>
+    <div class="flex gap-2">
+      <button type="button" class="btn btn-sm" id="limpar">Limpar filtros</button>
+      <button type="button" class="btn btn-sm btn-primary" id="baixar">Baixar para Excel</button>
+    </div>
+  </div>
+
+  <div role="alert" class="alert bg-error/15 border-error/50" id="erro" hidden>
+    <span>Não foi possível carregar os dados. Confira se o servidor está rodando.</span>
+    <button type="button" class="btn btn-sm" id="tentar">Tentar de novo</button>
+  </div>
+  <div class="so-g rounded-box border border-linha bg-base-100 overflow-hidden">
+    <div id="tabela"></div>
+    <nav id="tabela-paginas" class="paginas" aria-label="Páginas"></nav>
+  </div>
+  <div class="so-r rounded-box border border-linha bg-base-100 overflow-hidden">
+    <div id="tabela-rec"></div>
+    <nav id="tabela-rec-paginas" class="paginas" aria-label="Páginas"></nav>
+  </div>
+  <div class="so-p rounded-box border border-linha bg-base-100 overflow-hidden">
+    <div id="tabela-pot"></div>
+    <nav id="tabela-pot-paginas" class="paginas" aria-label="Páginas"></nav>
+  </div>
+  <div class="so-t rounded-box border border-linha bg-base-100 overflow-hidden">
+    <div id="tabela-transp"></div>
+    <nav id="tabela-transp-paginas" class="paginas" aria-label="Páginas"></nav>
+  </div>
+
+  <details class="collapse collapse-arrow bg-base-100 border border-linha">
+    <summary class="collapse-title text-sm font-medium">O que significam os termos e de onde vêm os dados</summary>
+    <dl class="collapse-content text-sm grid md:grid-cols-[14rem_1fr] gap-x-4 gap-y-1 md:gap-y-2 max-w-4xl">
+      <dt class="font-semibold max-md:mt-2">Aterro ou incineração</dt><dd class="text-base-content/80">O gerador hoje paga para descartar: costuma ser a melhor oportunidade. "Não informado" = o destinador não declarou o CNPJ do gerador.</dd>
+      <dt class="font-semibold max-md:mt-2">Material equivalente</dt><dd class="text-base-content/80">O comprador recebe o mesmo material com outro código do Ibama. Confirme se o tipo serve (polímero, cor do vidro, liga).</dd>
+      <dt class="font-semibold max-md:mt-2">Intermediário</dt><dd class="text-base-content/80">Recebe para armazenar ou repassar (R12/R13); não reaproveita direto.</dd>
+      <dt class="font-semibold max-md:mt-2">Quantidade</dt><dd class="text-base-content/80">É declarada pela própria empresa. As claramente erradas aparecem como "a confirmar".</dd>
+      <dt class="font-semibold max-md:mt-2">Distância</dt><dd class="text-base-content/80">Em linha reta, entre as sedes dos municípios. Pela estrada costuma ser 20% a 40% maior.</dd>
+      <dt class="font-semibold max-md:mt-2">Geradores de um recuperador</dt><dd class="text-base-content/80">Conta os geradores para os quais ele está entre os sugeridos (até 5 do mesmo código e 3 de material equivalente). As toneladas são o total que esses geradores declaram, não o que iria para ele.</dd>
+      <dt class="font-semibold max-md:mt-2">Contatos</dt><dd class="text-base-content/80">Os de pessoa física, MEI e contadores não são exibidos (LGPD).</dd>
+      <dt class="font-semibold max-md:mt-2">Fontes</dt><dd class="text-base-content/80">Ibama (RAPP, declarações desde 2021) e Receita Federal (CNPJ, edição <span id="edicao"></span>).</dd>
+    </dl>
+  </details>
+  </main>
+</div>
+<div class="toast toast-center z-50" role="status" id="aviso"></div>
+
+<dialog id="ficha" class="modal" aria-labelledby="ficha-nome">
+  <div class="modal-box" id="ficha-caixa">
+    <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost absolute right-3 top-3" aria-label="Fechar">✕</button></form>
+    <div id="ficha-corpo"></div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button aria-label="Fechar">fechar</button></form>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tabulator/6.3.1/js/tabulator.min.js"></script>
+<script src="/static/comum.js"></script>
+<script>
+// ---------------------------------------------------------------------------
+// Utilitários de formatação
+// ---------------------------------------------------------------------------
+// Capítulos da Lista Brasileira de Resíduos (2 primeiros dígitos do código)
+const CAPITULOS = {
+  "01": "Mineração e tratamento de minerais", "02": "Agricultura, pecuária e alimentos",
+  "03": "Madeira, papel, celulose e móveis", "04": "Couro, peles e têxtil",
+  "05": "Refino de petróleo, gás e carvão", "06": "Química inorgânica", "07": "Química orgânica",
+  "08": "Tintas, vernizes, colas e tintas de impressão", "09": "Indústria fotográfica",
+  "10": "Processos térmicos (cinzas, escórias, fundição)", "11": "Tratamento de superfície de metais",
+  "12": "Usinagem e moldagem de metais e plásticos", "13": "Óleos e combustíveis líquidos",
+  "14": "Solventes orgânicos", "15": "Embalagens, absorventes, panos e filtros",
+  "16": "Não especificados em outros capítulos", "17": "Construção e demolição",
+  "18": "Saúde humana e animal", "19": "Tratamento de resíduos e de água", "20": "Resíduos urbanos e equiparados",
+};
+const nomesResiduo = new Map();      // código -> descrição (para dicas)
+
+// ---------------------------------------------------------------------------
+// Empresas na tela: o botão do nome guarda um índice para a ficha
+// Ficha = { papel, nome, cnpj, campos: [[rótulo, valor]], tel, email }
+// ---------------------------------------------------------------------------
+let fichas = [];
+const botaoEmpresa = (ficha, texto = "") => {     // texto: outro rótulo para abrir a mesma ficha
+  const i = fichas.push(ficha) - 1;
+  return `<button type="button" class="empresa link link-hover font-semibold text-left" data-emp="${i}">${esc(texto || titulo(ficha.nome))}</button>`;
+};
+const volumeTxt = r => r.toneladas > 0 && r.toneladas < 0.05 ? "menos de 0,1 t/ano" : r.toneladas != null ? num(r.toneladas, 1) + " t/ano"
+  : (r.qtd > 0 && r.unidade && r.unidade !== "kg" && r.unidade !== "t") ? `${num(r.qtd)} ${r.unidade}/ano` : "a confirmar";
+const fichaGerador = r => ({ gerador: true, papel: "Tem o resíduo (gerador)", nome: r.gerador, cnpj: r.cnpj_gerador,
+  tel: r.tel_gerador, email: r.email_gerador,
+  campos: [["Local", titulo(r.municipio) + "/PR"], ["Porte", PORTE[r.porte_gerador]], ["Resíduo", r.residuo], ["Quantidade", volumeTxt(r)]] });
+const fichaComprador = r => ({ papel: "Pode comprar (recebe e reaproveita)", nome: r.comprador, cnpj: r.cnpj_comprador,
+  tel: r.tel_comprador, email: r.email_comprador,
+  campos: [["Local", local(r.local_comprador)], ["Porte", PORTE[r.porte_comprador]], ["Já recebe", r.residuo_comprador || r.residuo], ["Como usa", comoUsa(r.operacoes)]] });
+const fichaRecuperador = r => ({ papel: "Recupera resíduos (comprador)", nome: r.nome, cnpj: r.cnpj,
+  tel: r.telefone, email: r.email,
+  campos: [["Local", titulo(r.municipio) + "/" + r.uf], ["Porte", PORTE[r.porte]], ["Como usa", comoUsa(r.operacoes)],
+           ["Resíduos", plural(r.n_residuos, "tipo", "tipos") + " com gerador no PR"]] });
+
+const fichaPotencial = r => ({ papel: "Poderia usar o material (a confirmar)", nome: r.nome, cnpj: r.cnpj, tel: r.telefone, email: r.email,
+  campos: [["Nome fantasia", r.nome_fantasia && titulo(r.nome_fantasia)], ["Local", titulo(r.municipio) + "/" + r.uf], ["Porte", PORTE[r.porte]],
+           ["Ramo", r.motivo], ["Material", r.material]] });
+const fichaTransp = r => ({ papel: "Transportadora", nome: r.nome, cnpj: r.cnpj, tel: r.telefone, email: r.email,
+  campos: [["Local", titulo(r.municipio) + "/" + r.uf], ["Porte", PORTE[r.porte]], ["Última declaração", r.ultima || r.ano_ultimo]] });
+const fichaDestino = r => ({ papel: "Recebe material desta transportadora", nome: r.nome, cnpj: r.cnpj, tel: r.telefone, email: r.email,
+  campos: [["Local", titulo(r.municipio) + "/" + r.uf], ["Porte", PORTE[r.porte]], ["Como usa", comoUsa(r.operacoes) || "tratamento ou descarte"]] });
+const fichaCliente = (r, transp) => ({ gerador: true, transp, baixada: !r.ativa, papel: "Tem resíduo (gerador)", nome: r.gerador, cnpj: r.cnpj_gerador, tel: r.tel_gerador, email: r.email_gerador,
+  campos: [["Local", titulo(r.municipio) + "/PR"], ["Porte", PORTE[r.porte_gerador]]] });
+const chipBaixada = '<span class="badge badge-sm border-transparent bg-error/20" title="Baixado, suspenso ou inapto na Receita Federal">CNPJ inativo</span>';
+const chipEquiv = '<span class="badge badge-sm border-transparent bg-info/25" title="Recebe o mesmo material com outro código do Ibama. Confirme se o tipo serve.">material equivalente</span>';
+
+const celVolume = r => {
+  const t = volumeTxt(r);
+  return t === "a confirmar" ? '<span class="fraco">a confirmar</span>' : `<span class="num">${esc(t.replace("/ano", ""))}</span>`;
+};
+const celDestino = v => ({ disposicao: '<span class="badge badge-sm border-transparent bg-warning/25">aterro ou incineração</span>',
+                           recuperacao: '<span class="badge badge-sm border-transparent bg-success/25">já é recuperado</span>' }[v]
+                         || '<span class="badge badge-sm border-transparent bg-base-300">não informado</span>');
+const celKm = v => v === 0 ? "mesmo município" : v == null ? '<span class="fraco">—</span>' : `<span class="num">${num(v)}</span> km`;
+const celResiduo = v => { v = String(v || ""); const i = v.indexOf(" - ");
+  return i > 0 ? `<span class="cod">${esc(v.slice(0, i))}</span> - ${esc(v.slice(i + 3))}` : esc(v); };
+// Botão de verdade: abre a linha também pelo teclado e avisa o leitor de tela
+const abreLink = texto => `<button type="button" class="outros" aria-expanded="false"><span class="abre" aria-hidden="true">▸</span> ${esc(texto)}</button>`;
+
+// ---------------------------------------------------------------------------
+// Estado dos filtros. Cada modo manda à API só as chaves que usa.
+// ---------------------------------------------------------------------------
+const PADRAO = { uf: "PR", so_disposicao: 0, cod_residuo: "", busca: "", km_max: "",
+                  municipio: "", porte: "", toneladas_min: "",                                    // geradores
+                  uf_comprador: "", municipio_comprador: "", operacao: "", porte_comprador: "", sem_intermediario: 0,
+                  so_principal: 1, uf_transp: "", cnae_perigoso: 0 };
+const filtros = { ...PADRAO };
+const CHAVES = {
+  g: ["uf", "so_disposicao", "cod_residuo", "busca", "km_max", "municipio", "porte", "toneladas_min"],
+  p: ["so_disposicao", "cod_residuo", "busca", "uf_comprador", "municipio_comprador", "porte_comprador", "so_principal"],
+  t: ["uf", "cod_residuo", "busca", "municipio", "uf_transp", "cnae_perigoso"],
+  r: ["uf", "so_disposicao", "cod_residuo", "busca", "km_max",
+      "uf_comprador", "municipio_comprador", "operacao", "porte_comprador", "sem_intermediario"],
+};
+const HASH = { g: "", r: "#recuperadores", p: "#potenciais", t: "#transportadoras" };
+const modoDoEndereco = () => Object.keys(HASH).find(m => HASH[m] && HASH[m] === location.hash) || "g";
+let modo = modoDoEndereco();
+const ativos = (m = modo, { semResiduo = false } = {}) => Object.fromEntries(CHAVES[m]
+  .filter(k => filtros[k] !== "" && filtros[k] !== 0 && filtros[k] != null && !(semResiduo && k === "cod_residuo"))
+  .map(k => [k, filtros[k]]));
+
+// Campo da tela de cada filtro
+const CAMPOS = { municipio: "municipio", porte: "porte", toneladas_min: "t-min", km_max: "km-max", busca: "busca",
+  uf_comprador: "uf-rec", municipio_comprador: "mun-rec", operacao: "operacao", porte_comprador: "porte-rec", uf_transp: "uf-transp",
+  so_disposicao: "f-disp", sem_intermediario: "f-interm", 
+  so_principal: "f-princ", cnae_perigoso: "f-perig" };
+const ehMarca = k => typeof PADRAO[k] === "number";
+
+// O endereço guarda o modo e os filtros: dá para voltar, favoritar e mandar o link.
+function salvarEndereco(novaEntrada) {
+  const p = new URLSearchParams();
+  for (const k in PADRAO) if (filtros[k] !== PADRAO[k]) p.set(k, filtros[k]);
+  const url = "/listas" + (p.size ? "?" + p : "") + HASH[modo];
+  if (url !== location.pathname + location.search + location.hash)
+    history[novaEntrada ? "pushState" : "replaceState"](null, "", url);
+}
+function lerEndereco() {
+  const p = new URLSearchParams(location.search);
+  for (const k in PADRAO) filtros[k] = !p.has(k) ? PADRAO[k] : ehMarca(k) ? Number(p.get(k) === "1") : p.get(k);
+  modo = modoDoEndereco();
+}
+function mostrarFiltros() {                       // filtros -> campos da tela
+  for (const [k, id] of Object.entries(CAMPOS)) if (ehMarca(k)) $(id).checked = !!filtros[k]; else $(id).value = filtros[k];
+  const f = familias.find(x => "fam:" + x.familia === filtros.cod_residuo), nome = nomesResiduo.get(filtros.cod_residuo);
+  definirResiduo(filtros.cod_residuo, f ? f.nome : nome ? `${filtros.cod_residuo} - ${nome}` : filtros.cod_residuo);
+  if ((filtros.toneladas_min || filtros.km_max) && $("mais").hidden) $("abrir-mais").click();
+}
+
+// Filtros ativos como etiquetas: ficam à vista mesmo com os campos recolhidos
+const PORTES_TXT = { pequeno: "micro e pequeno", grande: "médio e grande" };
+const ETIQUETA = {
+  cod_residuo: () => rotuloResiduo, municipio: v => (modo === "t" ? "Atende " : "Município: ") + titulo(v), porte: v => "Porte: " + PORTES_TXT[v],
+  toneladas_min: v => `A partir de ${v} t/ano`, km_max: v => `Até ${v} km`, busca: v => /^\d{14}$/.test(v) ? "CNPJ: " + cnpjFmt(v) : `Nome: ${v}…`, uf_comprador: v => "Estado: " + v,
+  municipio_comprador: v => "Município: " + titulo(v), operacao: v => "Reaproveita: " + (OPER[v] || v), porte_comprador: v => "Porte: " + PORTES_TXT[v],
+  uf_transp: v => "Estado: " + v, so_disposicao: () => "Só aterro",
+  sem_intermediario: () => "Sem intermediários", so_principal: () => "Inclui atividade secundária",
+  cnae_perigoso: () => "CNAE de perigosos" };
+function desenharEtiquetas() {
+  const usados = CHAVES[modo].filter(k => ETIQUETA[k] && filtros[k] !== PADRAO[k]);
+  $("etiquetas").innerHTML = usados.map(k => `<button type="button" class="btn btn-xs font-normal h-auto min-h-6 text-left" data-tirar="${k}"
+    aria-label="Tirar filtro ${esc(ETIQUETA[k](filtros[k]))}">${esc(ETIQUETA[k](filtros[k]))} <span aria-hidden="true">✕</span></button>`).join("");
+  $("abrir-filtros").textContent = usados.length ? `Filtros (${usados.length})` : "Filtros";
+}
+$("etiquetas").addEventListener("click", e => {
+  const k = e.target.closest("[data-tirar]")?.dataset.tirar; if (!k) return;
+  filtros[k] = PADRAO[k];
+  if (k === "uf_comprador") filtros.municipio_comprador = "";
+  if (k === "uf_comprador" || k === "municipio_comprador") municipiosDoComprador();
+  mostrarFiltros(); recarregar();
+  $("resultados").focus({ preventScroll: true });
+});
+
+// Uma resposta atrasada, de filtros que já mudaram, não pode atualizar a contagem
+const respostaAtual = (m, params) => { const a = ativos(m);
+  return modo === m && CHAVES[m].every(k => String(params[k] ?? "") === String(a[k] ?? "")); };
+
+const LANG = { "pt-br": {
+  data: { loading: "Carregando…", error: "Erro ao carregar" },
+  pagination: { page_size: "Linhas por página", first: "Primeira", first_title: "Primeira página",
+    last: "Última", last_title: "Última página", prev: "Anterior", prev_title: "Página anterior",
+    next: "Próxima", next_title: "Próxima página", all: "Todas" } } };
+const BASE = { pagination: true, paginationSize: 50, paginationSizeSelector: [25, 50, 100, 200],
+  height: "max(460px, calc(100vh - 340px))", renderVertical: "basic", columnDefaults: { headerWordWrap: true }, layout: "fitColumns", locale: "pt-br", langs: LANG };
+
+const VAZIO = msg => `<p>${msg}</p><button type="button" class="btn btn-sm mt-3" data-limpar>Limpar filtros</button>`;
+function acertarAcessibilidade(t, nome) {         // o Tabulator repete papéis ARIA; aqui ficam válidos
+  t.on("tableBuilt", () => {
+    const el = t.element;
+    el.setAttribute("aria-label", nome);
+    el.querySelector(".tabulator-header-contents")?.removeAttribute("role");
+    const corpo = el.querySelector(".tabulator-tableholder");
+    corpo.removeAttribute("tabindex"); corpo.removeAttribute("role");
+  });
+  t.on("dataLoadError", () => mostrarErro(true));
+}
+function mostrarErro(sim) { $("erro").hidden = !sim; if (sim) $("contagem").textContent = ""; }
+
+// Linha expandida: desenha (ou tira) o bloco de detalhe embaixo da linha
+const abertas = new Set(), detalheCache = new Map();
+function desenharDetalhe(row, chave, conteudo) {
+  const el = row.getElement(), k = chave(row.getData());
+  el.querySelector(".detalhe")?.remove();
+  el.classList.toggle("aberta", abertas.has(k));
+  el.querySelector(".outros")?.setAttribute("aria-expanded", abertas.has(k));
+  if (!abertas.has(k)) return;
+  const d = document.createElement("div");
+  d.className = "detalhe";
+  d.setAttribute("role", "gridcell");
+  const dados = detalheCache.get(k);
+  d.innerHTML = dados === undefined ? '<div class="info"><span class="loading loading-dots loading-sm"></span></div>'
+              : dados === null ? '<div class="info">Não foi possível carregar.</div>'
+              : conteudo(row.getData(), dados);
+  el.appendChild(d);
+}
+function alternarDetalhe(row, k, carregar) {     // carregar: endereço ou função que devolve uma Promise
+  // Redesenhar a linha recria o botão: devolve o foco a quem está no teclado
+  const redesenhar = () => {
+    const noBotao = document.activeElement?.classList.contains("outros") && row.getElement().contains(document.activeElement);
+    const corpo = row.getTable().element.querySelector(".tabulator-tableholder"), antes = corpo.clientWidth;
+    row.reformat();
+    if (corpo.clientWidth !== antes) row.getTable().redraw();     // a barra de rolagem surgiu ou sumiu: refaz as larguras
+    if (noBotao) row.getElement().querySelector(".outros")?.focus({ preventScroll: true });
+  };
+  if (abertas.has(k)) abertas.delete(k); else abertas.add(k);
+  redesenhar();
+  if (abertas.has(k) && !detalheCache.has(k))
+    (typeof carregar === "string" ? buscar(...carregar.split("?")) : carregar()).then(d => { detalheCache.set(k, d); redesenhar(); })
+      .catch(() => { detalheCache.set(k, null); redesenhar(); });
+}
+
+// ---------------------------------------------------------------------------
+// Modo 1: quem tem o resíduo (uma linha por resíduo ofertado)
+// ---------------------------------------------------------------------------
+const chipsTransp = (t, perigoso) =>
+  (perigoso ? (t.cnae_perigoso ? ' <span class="badge badge-sm border-transparent bg-success/25" title="Tem CNAE de coleta, tratamento ou transporte de perigosos. Não prova licença.">CNAE de perigosos</span>'
+                               : ' <span class="badge badge-sm border-transparent bg-warning/25">sem CNAE de perigosos</span>') : "")
+  + (t.recupera ? ' <span class="badge badge-sm border-transparent bg-base-300" title="A mesma empresa também recebe e recupera resíduos: pode querer o material para ela.">também recupera resíduos</span>' : "");
+function blocoTransporte(r, { perigoso, sugestoes }) {
+  if (!sugestoes.length) return "";
+  const motivo = t => t.nivel === 1 ? `<b>já transportou para este gerador</b> (${esc(t.ano_ultimo)})`
+    : t.nivel === 2 ? `<b>já recebe resíduo deste gerador</b> (${esc(t.ano_ultimo)}) e faz coleta: provavelmente transporta`
+    : t.nivel === 3 ? `trabalha com ${plural(t.n_municipio, "empresa", "empresas")} em ${esc(titulo(r.municipio))}`
+    : `trabalha com ${plural(t.n_raio, "empresa", "empresas")} a até 50 km`;
+  return `<h3>Quem pode transportar até ${esc(titulo(r.comprador))}</h3>
+    <table class="table table-sm">${sugestoes.map(t => `<tr>
+      <td class="n">${t.posicao}º</td>
+      <td>${botaoEmpresa(fichaTransp(t))}${chipsTransp(t, perigoso)}
+        ${t.perto_do_comprador ? ' <span class="badge badge-sm border-transparent bg-info/25" title="Tem base ou cliente a até 50 km do comprador">atende perto do comprador</span>' : ""}
+        <span class="info">${esc(titulo(t.municipio))}/${esc(t.uf)} · ${motivo(t)}</span></td></tr>`).join("")}</table>
+    <div class="info">Sugestão por proximidade com empresas com que ela já trabalha. O Ibama não informa qual resíduo foi levado${perigoso ? "; <b>este resíduo é perigoso: confirme a licença</b>" : ": confirme antes de contratar"}.</div>`;
+}
+const chaveG = r => "g|" + r.cnpj_gerador + "|" + r.residuo.slice(0, 6);
+const tabela = new Tabulator("#tabela", { ...BASE, paginationElement: $("tabela-paginas"),
+  // sem ajaxURL: a 1ª busca é feita por recarregar(), já com os filtros do endereço
+  ajaxParams: () => ({ ...ativos("g"), um_por_residuo: 1 }),
+  ajaxResponse: (url, params, resposta) => {
+    if (respostaAtual("g", params)) $("contagem").innerHTML = `<b>${num(resposta.last_row)}</b> resíduos ofertados com comprador`;
+    return resposta;
+  },
+  paginationMode: "remote", sortMode: "remote",
+  placeholder: VAZIO("Nenhuma oportunidade com esses filtros."),
+  rowFormatter: row => desenharDetalhe(row, chaveG, (r, [lista, transp]) => {
+    const outros = lista.filter(o => o.cnpj_comprador !== r.cnpj_comprador);
+    const cod = r.residuo.slice(0, 6), fam = familiaDoCodigo.get(cod);
+    const bloco = (tit, itens) => !itens.length ? "" : `<h3>${tit}</h3><table class="table table-sm">${itens.map(o => `<tr>
+        <td class="n">${o.posicao}º</td>
+        <td>${botaoEmpresa(fichaComprador(o))}
+          ${o.equivalente ? `<span class="info">recebe ${celResiduo(o.residuo_comprador)}</span>` : ""}
+          ${o.intermediario ? ' <span class="badge badge-sm border-transparent bg-base-300">intermediário</span>' : ""}
+          ${o.ja_atende ? ' <span class="badge badge-sm border-transparent bg-success/25">já compra deste gerador</span>' : ""}
+          <span class="info">${esc(juntar(local(o.local_comprador), comoUsa(o.operacoes), PORTE[o.porte_comprador]))}</span></td>
+        <td class="km">${celKm(o.km)}</td></tr>`).join("")}</table>`;
+    return bloco("Outros compradores deste resíduo", outros.filter(o => !o.equivalente))
+      + bloco("Recebem o mesmo material com outro código", outros.filter(o => o.equivalente))
+      + blocoTransporte(r, transp)
+      + `<div class="flex flex-wrap gap-2 mt-4">
+          ${fam && fam.potencial ? `<button type="button" class="btn btn-sm" data-ir="p" data-fam="${esc(fam.familia)}">Indústrias que poderiam usar: ${esc(fam.nome.toLowerCase())}</button>` : ""}
+          <button type="button" class="btn btn-sm" data-ir="t" data-mun="${esc(r.municipio)}">Todas as transportadoras que atendem ${esc(titulo(r.municipio))}</button>
+        </div>`;
+  }),
+  columns: [
+    { title: "Quem tem o resíduo", field: "gerador", minWidth: 210, widthGrow: 3,
+      formatter: c => { const r = c.getRow().getData();
+        return botaoEmpresa(fichaGerador(r)) + `<span class="info">${esc(juntar(titulo(r.municipio), PORTE[r.porte_gerador]))}</span>`; } },
+    { title: "Resíduo", field: "residuo", minWidth: 220, widthGrow: 3, formatter: c => celResiduo(c.getValue()) },
+    { title: "Qtd/ano", headerTooltip: "Declarada pela própria empresa no último ano", field: "toneladas", minWidth: 112, widthGrow: 1, hozAlign: "right", formatter: c => celVolume(c.getRow().getData()) },
+    { title: "Hoje vai para", headerTooltip: "Último destino declarado deste resíduo", field: "destino", minWidth: 185, widthGrow: 1, formatter: c => celDestino(c.getValue()) },
+    { title: '<span class="sr-only">pode ir para</span>', field: "seta", width: 36, headerSort: false, cssClass: "seta", formatter: () => '<span aria-hidden="true">→</span>' },
+    { title: "Quem pode comprar", field: "comprador", minWidth: 240, widthGrow: 3.5,
+      formatter: c => { const r = c.getRow().getData(), eq = (r.n_equivalentes || 0) - (r.equivalente ? 1 : 0),
+          outros = (r.n_compradores || 1) - 1 - eq;
+        return botaoEmpresa(fichaComprador(r)) + `<span class="info">${esc(juntar(local(r.local_comprador), comoUsa(r.operacoes)))}</span>`
+          + (r.intermediario ? ' <span class="badge badge-sm border-transparent bg-base-300" title="Recebe para armazenar ou repassar (R12/R13)">intermediário</span>' : "")
+          + (r.ja_atende ? ' <span class="badge badge-sm border-transparent bg-success/25">já compra deste gerador</span>' : "")
+          + (r.equivalente ? " " + chipEquiv : "")
+          + abreLink([outros > 0 && "+ " + plural(outros, "outro comprador", "outros compradores"),
+                      eq > 0 && `${outros > 0 ? "" : "+ "}${num(eq)} com material equivalente` + (r.km_equivalente < r.km ? `, a partir de ${num(r.km_equivalente)} km` : "")]
+                     .filter(Boolean).join(" e ") || "ver opções"); } },
+    { title: "Distância", headerTooltip: "Linha reta entre as sedes dos municípios", field: "km", minWidth: 112, widthGrow: 1, hozAlign: "right", formatter: c => celKm(c.getValue()) },
+  ],
+});
+acertarAcessibilidade(tabela, "Quem tem o resíduo e quem pode comprar");
+tabela.on("dataLoading", () => { fichas = []; });
+tabela.on("rowClick", (e, row) => {
+  if (clicouEmpresa(e) || e.target.closest(".detalhe")) return;
+  const r = row.getData();
+  const chaves = { cnpj: r.cnpj_gerador, cod_residuo: r.residuo.slice(0, 6) };
+  alternarDetalhe(row, chaveG(r), () => Promise.all([
+    buscar("/api/oportunidades/outros", chaves),
+    buscar("/api/oportunidades/transporte", { ...chaves, comprador: r.cnpj_comprador })]));
+});
+
+// ---------------------------------------------------------------------------
+// Modo 2: quem recupera (uma linha por recuperador; lista inteira, paginada aqui)
+// ---------------------------------------------------------------------------
+const chaveR = r => "r|" + r.cnpj;
+const listaResiduosCurta = r => {
+  const cods = String(r.residuos || "").split(",").filter(Boolean);
+  const dica = cods.map(c => c + " - " + (nomesResiduo.get(c) || "")).join("\n");
+  return `<span title="${esc(dica)}"><span class="num">${plural(r.n_residuos, "tipo", "tipos")}</span>`
+    + `<span class="info">${esc(cods.slice(0, 3).join(", "))}${cods.length > 3 ? ` e mais ${cods.length - 3}` : ""}</span></span>`;
+};
+const paraExcel = { visible: false, download: true };
+let tabelaRec = null, pedidoRec = 0;
+function criarTabelaRec() {
+  tabelaRec = new Tabulator("#tabela-rec", { ...BASE, paginationElement: $("tabela-rec-paginas"),
+    data: [],
+    placeholder: VAZIO("Nenhum recuperador com esses filtros."),
+    initialSort: [{ column: "n_geradores", dir: "desc" }],
+    rowFormatter: row => desenharDetalhe(row, chaveR, (r, lista) => `
+      <h3>Geradores do PR que poderiam abastecer este recuperador</h3>
+      <div class="rolagem"><table class="table table-sm">${lista.map(o => `<tr>
+        <td>${botaoEmpresa(fichaGerador(o))}${o.ja_atende ? ' <span class="badge badge-sm border-transparent bg-success/25">já envia para ele</span>' : ""}${o.equivalente ? " " + chipEquiv : ""}
+          <span class="info">${esc(juntar(titulo(o.municipio), PORTE[o.porte_gerador]))}</span></td>
+        <td>${celResiduo(o.residuo)}</td>
+        <td class="t">${celVolume(o)}</td>
+        <td class="dest">${celDestino(o.destino)}</td>
+        <td class="km">${celKm(o.km)}</td></tr>`).join("")}</table></div>
+      ${lista.length >= 300 ? '<div class="info">Mostrando os 300 primeiros (aterro e mais perto primeiro). Use os filtros de resíduo ou distância para afinar.</div>' : ""}`),
+    columns: [
+      { title: "Recuperador", field: "nome", minWidth: 230, widthGrow: 3,
+        formatter: c => { const r = c.getRow().getData();
+          return botaoEmpresa(fichaRecuperador(r)) + `<span class="info">${esc(juntar(titulo(r.municipio) + "/" + r.uf, PORTE[r.porte]))}</span>`
+            + (r.intermediario ? ' <span class="badge badge-sm border-transparent bg-base-300" title="Só armazena ou repassa (R12/R13)">intermediário</span>' : ""); } },
+      { title: "Como reaproveita", field: "operacoes", minWidth: 170, widthGrow: 2,
+        formatter: c => esc(comoUsa(c.getValue())), accessorDownload: v => comoUsa(v) },
+      { title: "Resíduos que recebe", field: "n_residuos", minWidth: 150, widthGrow: 1.5, sorter: "number", formatter: c => listaResiduosCurta(c.getRow().getData()) },
+      { title: "Geradores no PR", field: "n_geradores", minWidth: 190, widthGrow: 2, sorter: "number",
+        formatter: c => { const r = c.getRow().getData();
+          return `<span class="grande">${num(r.n_geradores)}</span>`
+            + `<span class="info">${esc(juntar(num(r.n_ate_100km) + " até 100 km", num(r.n_aterro) + " mandam para aterro"))}</span>`
+            + abreLink("ver geradores"); } },
+      { title: "Total t/ano", headerTooltip: "Total que esses geradores declaram, não o que iria para este recuperador", field: "toneladas", minWidth: 130, widthGrow: 1, hozAlign: "right", sorter: "number",
+        formatter: c => c.getValue() == null ? '<span class="fraco">—</span>' : `<span class="num">${num(c.getValue())} t</span>` },
+      { title: "Mais perto", field: "km_min", minWidth: 105, widthGrow: 1, sorter: "number", hozAlign: "right", formatter: c => celKm(c.getValue()) },
+      // só no download para Excel
+      { title: "CNPJ", field: "cnpj", ...paraExcel },
+      { title: "Município", field: "municipio", ...paraExcel },
+      { title: "UF", field: "uf", ...paraExcel },
+      { title: "Porte", field: "porte", ...paraExcel, accessorDownload: v => PORTE[v] || "" },
+      { title: "Intermediário", field: "intermediario", ...paraExcel, accessorDownload: v => v ? "sim" : "não" },
+      { title: "Códigos dos resíduos", field: "residuos", ...paraExcel },
+      { title: "Geradores até 100 km", field: "n_ate_100km", ...paraExcel },
+      { title: "Geradores que mandam para aterro", field: "n_aterro", ...paraExcel },
+      { title: "Telefone", field: "telefone", ...paraExcel },
+      { title: "E-mail", field: "email", ...paraExcel },
+    ],
+  });
+  acertarAcessibilidade(tabelaRec, "Quem recupera resíduos");
+  tabelaRec.on("rowClick", (e, row) => {
+    if (clicouEmpresa(e) || e.target.closest(".detalhe")) return;
+    const r = row.getData();
+    alternarDetalhe(row, chaveR(r), `/api/recuperadores/${r.cnpj}/geradores?` + new URLSearchParams(ativos("r")));
+  });
+}
+function carregarRec() {
+  const meu = ++pedidoRec;
+  $("contagem").textContent = "Carregando…";
+  fetch("/api/recuperadores?" + new URLSearchParams(ativos("r"))).then(soOk).then(lista => {
+    if (meu !== pedidoRec) return;
+    fichas = [];
+    tabelaRec.setData(lista).then(() => tabelaRec.redraw(true));     // recalcula a altura das linhas
+    const interm = lista.filter(r => r.intermediario).length;
+    if (modo === "r") $("contagem").innerHTML = `<b>${num(lista.length)}</b> ${lista.length === 1 ? "recuperador" : "recuperadores"} com gerador no PR`
+      + (interm ? ` <span class="fraco">(${plural(interm, "intermediário", "intermediários")})</span>` : "");
+  }).catch(() => { if (meu === pedidoRec) mostrarErro(true); });
+}
+
+// ---------------------------------------------------------------------------
+// Modo 3: quem poderia usar (demanda potencial pelo CNAE; paginação no servidor)
+// ---------------------------------------------------------------------------
+const chaveP = r => "p|" + r.cnpj + "|" + r.familia;
+let tabelaPot = null;
+function criarTabelaPot() {
+  tabelaPot = new Tabulator("#tabela-pot", { ...BASE, paginationElement: $("tabela-pot-paginas"),
+    ajaxURL: "/api/potenciais",
+    ajaxParams: () => ativos("p"),
+    ajaxResponse: (url, params, resposta) => {
+      if (respostaAtual("p", params)) $("contagem").innerHTML = `<b>${num(resposta.empresas)}</b> indústrias que poderiam usar`
+        + (resposta.last_row > resposta.empresas ? ` <span class="fraco">(${num(resposta.last_row)} linhas: uma por material)</span>` : "");
+      return resposta;
+    },
+    paginationMode: "remote", sortMode: "remote",
+    placeholder: VAZIO("Nenhuma indústria com esses filtros. Nem todo resíduo tem um ramo mapeado: experimente limpar o material."),
+    rowFormatter: row => desenharDetalhe(row, chaveP, (r, lista) => `
+      <h3>Geradores no PR com ${esc(r.material.toLowerCase())}, a até 100 km</h3>
+      <div class="rolagem"><table class="table table-sm">${lista.map(o => `<tr>
+        <td>${botaoEmpresa(fichaGerador(o))}<span class="info">${esc(juntar(titulo(o.municipio), PORTE[o.porte_gerador]))}</span></td>
+        <td>${celResiduo(o.residuo)}</td>
+        <td class="t">${celVolume(o)}</td>
+        <td class="dest">${celDestino(o.destino)}</td>
+        <td class="km">${celKm(o.km)}</td></tr>`).join("")}</table></div>
+      ${lista.length >= 300 ? '<div class="info">Mostrando os 300 primeiros (aterro e mais perto primeiro).</div>' : ""}`),
+    columns: [
+      { title: "Indústria", field: "nome", minWidth: 230, widthGrow: 3,
+        formatter: c => { const r = c.getRow().getData();
+          return botaoEmpresa(fichaPotencial(r)) + `<span class="info">${esc(juntar(titulo(r.municipio) + "/" + r.uf, PORTE[r.porte]))}</span>`; } },
+      { title: "Poderia usar", field: "material", minWidth: 160, widthGrow: 2, formatter: c => esc(c.getValue()) },
+      { title: "Por quê", headerTooltip: "Ramo de atividade (CNAE) e quantos do ramo já recebem o material, segundo o Ibama", field: "evidencia", minWidth: 230, widthGrow: 3,
+        formatter: c => { const r = c.getRow().getData();
+          return esc(r.motivo.charAt(0).toUpperCase() + r.motivo.slice(1))
+            + (r.pela_principal ? "" : ' <span class="badge badge-sm border-transparent bg-base-300">atividade secundária</span>')
+            + `<span class="info">${r.evid_total ? `${num(r.evid_n)} de ${num(r.evid_total)} recuperadores deste ramo já recebem o material` : "sem recuperador deste ramo no Ibama para comparar"}</span>`; } },
+      { title: "Geradores perto", field: "n_geradores", minWidth: 170, widthGrow: 1.5,
+        formatter: c => { const r = c.getRow().getData();
+          return `<span class="grande">${num(r.n_geradores)}</span> até 100 km`
+            + (r.n_aterro ? `<span class="info">${plural(r.n_aterro, "manda", "mandam")} para aterro</span>` : "") + abreLink("ver geradores"); } },
+      { title: "Mais perto", field: "km_min", minWidth: 105, widthGrow: 1, hozAlign: "right", formatter: c => celKm(c.getValue()) },
+    ],
+  });
+  acertarAcessibilidade(tabelaPot, "Indústrias que poderiam usar o material");
+  tabelaPot.on("dataLoading", () => { if (modo === "p") fichas = []; });
+  tabelaPot.on("rowClick", (e, row) => {
+    if (clicouEmpresa(e) || e.target.closest(".detalhe")) return;
+    const r = row.getData();
+    alternarDetalhe(row, chaveP(r), `/api/potenciais/${r.cnpj}/geradores?` + new URLSearchParams({
+      familia: r.familia, so_disposicao: filtros.so_disposicao }));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Modo 4: transportadoras (lista inteira, paginada aqui)
+// ---------------------------------------------------------------------------
+const chaveT = r => "t|" + r.cnpj;
+let tabelaTransp = null, pedidoTransp = 0;
+function criarTabelaTransp() {
+  tabelaTransp = new Tabulator("#tabela-transp", { ...BASE, paginationElement: $("tabela-transp-paginas"),
+    data: [],
+    placeholder: VAZIO("Nenhuma transportadora com esses filtros."),
+    initialSort: [{ column: "n_clientes_pr", dir: "desc" }],
+    rowFormatter: row => desenharDetalhe(row, chaveT, (r, { clientes, destinos }) => `
+      <h3>Geradores do PR com quem trabalha</h3>
+      ${!clientes.length ? '<div class="info">Tem base no Paraná, mas nenhum gerador daqui aparece nas declarações desde 2021.</div>' : `
+      <div class="rolagem"><table class="table table-sm">${clientes.map(o => `<tr>
+        <td>${botaoEmpresa(fichaCliente(o, r))}${o.ativa ? "" : " " + chipBaixada}<span class="info">${esc(juntar(titulo(o.municipio), PORTE[o.porte_gerador]))}</span></td>
+        <td>${o.declarado ? '<span class="badge badge-sm border-transparent bg-success/25" title="Declarou ao Ibama que transportou para este gerador">transporte declarado</span>'
+                          : '<span class="badge badge-sm border-transparent bg-base-300" title="Recebe resíduo deste gerador e faz coleta, mas não declarou o transporte">provável: recebe dele</span>'}</td>
+        <td>${botaoEmpresa(fichaCliente(o, r), "ver " + plural(o.n_residuos, "resíduo", "resíduos"))}${o.n_aterro ? ` <span class="badge badge-sm border-transparent bg-warning/25">${num(o.n_aterro)} para aterro</span>` : ""}</td>
+        <td class="t">${esc(o.ano)}</td></tr>`).join("")}</table></div>
+      ${clientes.length >= 300 ? '<div class="info">Mostrando os 300 primeiros.</div>' : ""}`}
+      ${!destinos.length ? "" : `<h3>Para quem já mandou material</h3>
+      <div class="rolagem"><table class="table table-sm">${destinos.map(o => `<tr>
+        <td>${botaoEmpresa(fichaDestino(o))}<span class="info">${esc(juntar(titulo(o.municipio) + "/" + o.uf, comoUsa(o.operacoes) || "tratamento ou descarte"))}</span></td>
+        <td class="t">${esc(o.ano_ultimo)}</td></tr>`).join("")}</table></div>`}`),
+    columns: [
+      { title: "Transportadora", field: "nome", minWidth: 240, widthGrow: 3,
+        formatter: c => { const r = c.getRow().getData();
+          return botaoEmpresa(fichaTransp(r)) + (r.cnae_perigoso ? chipsTransp(r, true) : chipsTransp(r, false))
+            + `<span class="info">${esc(juntar(titulo(r.municipio) + "/" + r.uf, PORTE[r.porte]))}</span>`; } },
+      { title: "Geradores do PR com quem trabalha", field: "n_clientes_pr", minWidth: 230, widthGrow: 2, sorter: "number",
+        formatter: c => { const r = c.getRow().getData();
+          return `<span class="grande">${num(r.n_clientes_pr)}</span>`
+            + (r.n_clientes_pr ? `<span class="info">${esc(juntar(r.n_declarados && plural(r.n_declarados, "declarado", "declarados"),
+                r.n_clientes_pr > r.n_declarados && plural(r.n_clientes_pr - r.n_declarados, "provável", "prováveis"),
+                plural(r.n_municipios_pr, "município", "municípios")))}</span>` : "")
+            + abreLink(r.n_destinos ? "ver geradores e destinos" : "ver geradores"); } },
+      { title: "Contato", field: "telefone", minWidth: 200, widthGrow: 2, headerSort: false,
+        formatter: c => { const r = c.getRow().getData();
+          return r.telefone || r.email ? esc(r.telefone || "") + `<span class="info">${esc(String(r.email || "").toLowerCase())}</span>` : '<span class="fraco">não exibido</span>'; } },
+      { title: "Última declaração", field: "ano_ultimo", minWidth: 130, widthGrow: 1, hozAlign: "right", sorter: "number" },
+      { title: "CNPJ", field: "cnpj", ...paraExcel },
+      { title: "Município", field: "municipio", ...paraExcel },
+      { title: "UF", field: "uf", ...paraExcel },
+      { title: "Porte", field: "porte", ...paraExcel, accessorDownload: v => PORTE[v] || "" },
+      { title: "Municípios do PR atendidos", field: "n_municipios_pr", ...paraExcel },
+      { title: "CNAE de resíduo perigoso", field: "cnae_perigoso", ...paraExcel, accessorDownload: v => v ? "sim" : "não" },
+      { title: "Também recupera resíduos", field: "recupera", ...paraExcel, accessorDownload: v => v ? "sim" : "não" },
+      { title: "Desses, transporte declarado", field: "n_declarados", ...paraExcel },
+      { title: "Destinos para quem já mandou material", field: "n_destinos", ...paraExcel },
+      { title: "E-mail", field: "email", ...paraExcel },
+    ],
+  });
+  acertarAcessibilidade(tabelaTransp, "Transportadoras");
+  tabelaTransp.on("rowClick", (e, row) => {
+    if (clicouEmpresa(e) || e.target.closest(".detalhe")) return;
+    const r = row.getData();
+    alternarDetalhe(row, chaveT(r), `/api/transportadores/${r.cnpj}/clientes?` + new URLSearchParams(ativos("t")));
+  });
+}
+function carregarTransp() {
+  const meu = ++pedidoTransp;
+  $("contagem").textContent = "Carregando…";
+  fetch("/api/transportadores?" + new URLSearchParams(ativos("t"))).then(soOk).then(lista => {
+    if (meu !== pedidoTransp) return;
+    fichas = [];
+    tabelaTransp.setData(lista).then(() => tabelaTransp.redraw(true));
+    if (modo === "t") $("contagem").innerHTML = `<b>${num(lista.length)}</b> ${lista.length === 1 ? "transportadora ativa" : "transportadoras ativas"}`;
+  }).catch(() => { if (meu === pedidoTransp) mostrarErro(true); });
+}
+
+// ---------------------------------------------------------------------------
+// Ficha da empresa (contatos liberados)
+// ---------------------------------------------------------------------------
+function clicouEmpresa(e) {
+  const b = e.target.closest(".empresa");
+  if (b) abrirFicha(fichas[b.dataset.emp]);
+  return !!b;
+}
+function abrirFicha(f) {
+  const email = f.email && String(f.email).toLowerCase();
+  const campos = [["CNPJ", cnpjFmt(f.cnpj)], ...f.campos, ["Telefone", f.tel], ["E-mail", email]];
+  const valor = (a, b) => {
+    if (!b) return "—";
+    const link = a === "Telefone" ? "tel:" + String(b).replace(/\D/g, "") : a === "E-mail" ? "mailto:" + b : "";
+    return (link ? `<a class="link" href="${esc(link)}">${esc(b)}</a>` : esc(b))
+      + (link || a === "CNPJ" ? ` <button type="button" class="btn btn-xs ml-1" data-copiar="${esc(b)}" aria-label="Copiar ${esc(a)}">Copiar</button>` : "");
+  };
+  $("ficha-corpo").innerHTML = `
+    <div class="text-xs font-bold uppercase tracking-wide text-base-content/60">${esc(f.papel)}</div>
+    <h2 id="ficha-nome" class="text-lg font-bold mr-8 mt-1">${esc(titulo(f.nome))}</h2>
+    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 mt-4 text-sm">${campos.map(([a, b]) => `<dt class="text-base-content/60">${a}</dt><dd class="break-words">${valor(a, b)}</dd>`).join("")}</dl>
+    ${f.baixada ? '<p class="alert bg-error/15 border-error/40 text-sm mt-4">Este CNPJ está inativo na Receita (baixado, suspenso ou inapto). Os resíduos abaixo são o histórico, e por isso não sugerimos compradores.</p>' : ""}
+    ${f.baixada ? "" : !f.tel && !f.email ? '<p class="alert text-xs mt-4">Contato não exibido: não informado na Receita, ou de pessoa física, MEI ou contador (LGPD).</p>' : ""}`;
+  $("ficha-caixa").classList.toggle("max-w-3xl", !!f.gerador);
+  $("ficha-caixa").classList.toggle("max-w-md", !f.gerador);
+  $("ficha").showModal();
+  if (f.gerador) mostrarResiduos(f);
+}
+// Na ficha de um gerador: tudo o que ele declara. Aberta a partir de uma
+// transportadora, destaca o que ela já recebe dele.
+let pedidoFicha = 0;
+function mostrarResiduos(f) {
+  const meu = ++pedidoFicha, alvo = document.createElement("section");
+  alvo.className = "mt-5"; alvo.innerHTML = '<span class="loading loading-dots loading-sm"></span>';
+  $("ficha-corpo").append(alvo);
+  buscar(`/api/geradores/${f.cnpj}/residuos`, { transportadora: f.transp?.cnpj || "" }).then(lista => {
+    if (meu !== pedidoFicha) return;
+    const recebe = lista.filter(r => r.ano_recebido).length, nome = f.transp ? esc(titulo(f.transp.nome)) : "";
+    alvo.innerHTML = `<h3 class="font-bold">${plural(lista.length, "resíduo declarado", "resíduos declarados")}</h3>
+      ${f.transp ? `<p class="text-sm text-base-content/70">${recebe ? `${nome} já declarou receber <b>${num(recebe)}</b> deles.` : `${nome} não declarou quais recebe.`}</p>` : ""}
+      <ul class="mt-2 divide-y divide-linha">${lista.map(r => `<li class="py-2 flex flex-wrap items-start gap-x-4 gap-y-1 text-sm">
+        <div class="flex-1 min-w-60"><span class="cod">${esc(r.cod_residuo)}</span> ${esc(r.descricao)}
+          <div class="flex flex-wrap gap-1.5 mt-1">${r.ano_recebido ? `<span class="badge badge-sm border-transparent bg-success/25">${nome} recebe (${esc(r.ano_recebido)})</span>` : ""}
+            ${r.perigoso ? '<span class="badge badge-sm border-transparent bg-error/20">perigoso</span>' : ""}${r.destino === "nao_informado" ? "" : celDestino(r.destino)}</div></div>
+        <div class="w-24 text-right">${celVolume(r)}<span class="info">por ano</span></div>
+        <div class="w-32">${r.n_compradores ? `<button type="button" class="btn btn-xs" data-ir="g" data-cnpj="${esc(f.cnpj)}" data-cod="${esc(r.cod_residuo)}" data-nome="${esc(r.cod_residuo + " - " + r.descricao)}"
+          aria-label="Ver compradores de ${esc(r.descricao)}">${plural(r.n_compradores, "comprador", "compradores")} ▸</button>` : f.baixada ? "" : '<span class="info">sem comprador</span>'}</div></li>`).join("")}</ul>`;
+  }).catch(() => { if (meu === pedidoFicha) alvo.innerHTML = '<p class="info">Não foi possível carregar os resíduos.</p>'; });
+}
+$("ficha").addEventListener("click", e => {
+  const b = e.target.closest("[data-copiar]"); if (!b) return;
+  navigator.clipboard.writeText(b.dataset.copiar).then(
+    () => { b.textContent = "Copiado"; setTimeout(() => { b.textContent = "Copiar"; }, 1500); },
+    () => { b.textContent = "Não deu: selecione o texto"; });
+});
+
+// ---------------------------------------------------------------------------
+// Filtros e troca de modo
+// ---------------------------------------------------------------------------
+function recarregar({ residuos = true, historico = true } = {}) {
+  salvarEndereco(historico);
+  desenharEtiquetas();
+  mostrarErro(false);
+  $("contagem").textContent = "Carregando…";
+  abertas.clear(); detalheCache.clear();
+  // As falhas viram a faixa de erro (evento dataLoadError ou catch de cada modo)
+  ({ g: () => tabela.setData("/api/oportunidades").catch(() => {}), r: carregarRec, p: () => tabelaPot.setData().catch(() => {}), t: carregarTransp })[modo]();
+  if (residuos) carregarResiduos();
+}
+const municipiosDoComprador = () =>
+  carregarMunicipios($("mun-rec"), filtros.uf_comprador, modo === "p" ? "potencial" : "comprador", "municipio_comprador");
+function trocarModo(m, { historico = true } = {}) {
+  modo = m;
+  document.body.dataset.modo = m;
+  document.querySelectorAll("[role=tab][data-modo]").forEach(b => {
+    b.setAttribute("aria-selected", b.dataset.modo === m);
+    b.tabIndex = b.dataset.modo === m ? 0 : -1;       // Tab entra na aba atual; ← → trocam
+  });
+  $("baixar").title = m === "g" ? "Traz todos os compradores sugeridos (até 5 por resíduo, mais 3 de material equivalente), com os filtros da tela"
+                                : "Traz a lista inteira, com os filtros da tela";
+  // O menu de municípios muda: no modo potencial, são os das indústrias
+  if (m === "r" || m === "p") municipiosDoComprador();
+  const nova = { r: !tabelaRec, p: !tabelaPot, t: !tabelaTransp }[m];
+  if (m === "r" && nova) criarTabelaRec();
+  if (m === "t" && nova) criarTabelaTransp();
+  if (m === "p" && nova) {                            // esta já nasce carregando
+    salvarEndereco(historico); desenharEtiquetas(); mostrarErro(false);
+    criarTabelaPot(); abertas.clear(); carregarResiduos();
+  } else if (nova) (m === "r" ? tabelaRec : tabelaTransp).on("tableBuilt", () => recarregar({ historico }));   // só depois de pronta
+  else { recarregar({ historico }); ({ g: tabela, r: tabelaRec, p: tabelaPot, t: tabelaTransp })[m].redraw(true); }
+}
+// Atalhos da linha aberta: outro modo, já filtrado pelo material ou município
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-ir]"); if (!b) return;
+  salvarEndereco(false);
+  $("ficha").close();
+  if (b.dataset.cnpj) {                            // da ficha: compradores de um resíduo deste gerador
+    Object.assign(filtros, PADRAO, { busca: b.dataset.cnpj });
+    mostrarFiltros(); definirResiduo(b.dataset.cod, b.dataset.nome);
+    trocarModo("g"); window.scrollTo({ top: 0 });
+    return;
+  }
+  if (b.dataset.fam) definirResiduo("fam:" + b.dataset.fam, familias.find(f => f.familia === b.dataset.fam)?.nome || "");
+  if (b.dataset.mun) { filtros.municipio = b.dataset.mun; $("municipio").value = b.dataset.mun; definirResiduo("", ""); }
+  filtros.busca = ""; $("busca").value = "";
+  trocarModo(b.dataset.ir);
+  window.scrollTo({ top: 0 });
+});
+document.querySelectorAll("[role=tab][data-modo]").forEach(b =>
+  b.onclick = () => { if (b.dataset.modo !== modo) trocarModo(b.dataset.modo); });
+document.querySelector("[role=tablist]").addEventListener("keydown", e => {
+  const passo = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!passo) return;
+  const abas = [...e.currentTarget.querySelectorAll("[role=tab]")];
+  const nova = abas[(abas.findIndex(a => a.dataset.modo === modo) + passo + abas.length) % abas.length];
+  e.preventDefault(); nova.focus(); trocarModo(nova.dataset.modo);
+});
+
+comBusca($("municipio"), "Municípios");
+comBusca($("mun-rec"), "Municípios");
+comBusca($("operacao"), "Formas de reaproveitamento");
+
+let atraso;
+const DIGITADOS = ["busca", "toneladas_min", "km_max"];
+for (const [campo, id] of Object.entries(CAMPOS)) {
+  if (DIGITADOS.includes(campo)) $(id).addEventListener("input", e => { clearTimeout(atraso);
+    atraso = setTimeout(() => { filtros[campo] = e.target.value.trim(); recarregar({ historico: false }); }, 500); });
+  else $(id).addEventListener("change", e => {
+    filtros[campo] = ehMarca(campo) ? Number(e.target.checked) : e.target.value;
+    if (campo === "uf_comprador") { filtros.municipio_comprador = ""; municipiosDoComprador(); }
+    recarregar();
+  });
+}
+$("abrir-filtros").onclick = e =>
+  e.currentTarget.setAttribute("aria-expanded", document.body.classList.toggle("filtros-abertos"));
+$("tentar").onclick = () => recarregar({ historico: false });
+
+$("abrir-mais").onclick = () => {
+  const abrir = $("mais").hidden;
+  $("mais").hidden = !abrir;
+  $("abrir-mais").setAttribute("aria-expanded", abrir);
+  $("abrir-mais").textContent = abrir ? "Menos filtros ▴" : "Mais filtros ▾";
+};
+
+function limparFiltros() {
+  Object.assign(filtros, PADRAO);
+  mostrarFiltros(); municipiosDoComprador();
+  tabela.clearSort(); tabelaPot?.clearSort(); tabelaTransp?.setSort([{ column: "n_clientes_pr", dir: "desc" }]); tabelaRec?.setSort([{ column: "n_geradores", dir: "desc" }]);
+  recarregar();          // o botão Voltar do navegador desfaz
+}
+$("limpar").onclick = limparFiltros;
+document.addEventListener("click", e => { if (e.target.closest("[data-limpar]")) limparFiltros(); });
+
+$("baixar").onclick = () => {
+  if (modo === "r") {
+    tabelaRec.download("csv", "recuperadores.csv", { delimiter: ";", bom: true });
+    return;
+  }
+  if (modo === "t") {
+    tabelaTransp.download("csv", "transportadoras.csv", { delimiter: ";", bom: true });
+    return;
+  }
+  const p = new URLSearchParams(modo === "p" ? ativos("p") : { ...ativos("g"), max_pos: 8 });
+  (modo === "p" ? tabelaPot : tabela).getSorters().forEach((s, i) => {
+    p.append(`sort[${i}][field]`, s.field); p.append(`sort[${i}][dir]`, s.dir); });
+  location.href = (modo === "p" ? "/api/potenciais.csv?" : "/api/oportunidades.csv?") + p;
+};
+
+function carregarMunicipios(sel, uf, tipo, campo) {
+  sel.innerHTML = `<option value="">${uf ? "Todos" : "Escolha o estado"}</option>`;
+  sel.disabled = !uf;
+  if (!uf) return;
+  fetch(tipo === "potencial" ? `/api/potenciais/municipios?uf_comprador=${encodeURIComponent(uf)}`
+                             : `/api/municipios?uf=${encodeURIComponent(uf)}${tipo ? "&tipo=" + tipo : ""}`).then(x => x.json()).then(ms => {
+    sel.insertAdjacentHTML("beforeend", ms.map(m => `<option value="${esc(m)}">${esc(titulo(m))}</option>`).join(""));
+    if (!filtros[campo]) return;
+    sel.value = filtros[campo];
+    if (sel.value !== filtros[campo]) { sel.value = ""; filtros[campo] = ""; recarregar({ historico: false }); }   // não existe neste modo
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Menu de materiais. Sem busca: grupos (Metais, Madeira...) com os materiais; os
+// códigos de cada um abrem na seta. O que não tem família fica no fim, recolhido
+// por setor de origem. Com busca: nome, código, descrição ou palavra comum
+// ("papelão", "óleo de cozinha"; pipeline/familias.py, SINONIMOS).
+// Teclado: ↑ ↓ andam, → ← abrem e fecham, Enter escolhe, Esc sai.
+// ---------------------------------------------------------------------------
+let porCodigo = new Map();                 // código (ou família, no modo p) -> {cod_residuo, descricao, n}
+let visiveis = [], destacado = -1, pedidoRes = 0;
+const expandidos = new Set();              // "fam:vidro", "cap:07"
+const entrada = $("residuo"), caixa = $("lista-residuos");
+const rotulo = r => r.cod_residuo.startsWith("fam:") ? r.descricao : `${r.cod_residuo} - ${r.descricao}`;
+let rotuloResiduo = "";                    // texto do material escolhido, em qualquer modo
+let familias = [];                         // [{familia, nome, grupo, codigos, busca, potencial}]
+const familiaDoCodigo = new Map();         // código -> família
+
+function carregarResiduos() {
+  const meu = ++pedidoRes;
+  const rota = { g: "/api/oportunidades/residuos", r: "/api/recuperadores/residuos",
+                 p: "/api/potenciais/materiais", t: "/api/transportadores/residuos" }[modo];
+  // um_por_residuo: conta ofertas, como a tabela, e não pares oferta x comprador
+  buscar(rota, { ...ativos(modo, { semResiduo: true }), ...(modo === "g" && { um_por_residuo: 1 }) }).then(lista => {
+    if (meu !== pedidoRes) return;
+    if (modo === "p") porCodigo = new Map(lista.map(f => ["fam:" + f.familia, { n: f.n }]));
+    else {
+      porCodigo = new Map(lista.map(r => [r.cod_residuo, r]));
+      lista.forEach(r => nomesResiduo.set(r.cod_residuo, r.descricao));
+    }
+    if (filtros.cod_residuo && rotuloResiduo === filtros.cod_residuo) {     // veio do endereço, só com o código
+      const nome = nomesResiduo.get(filtros.cod_residuo);
+      if (nome) { definirResiduo(filtros.cod_residuo, `${filtros.cod_residuo} - ${nome}`); desenharEtiquetas(); }
+    }
+    if (!caixa.hidden) desenharResiduos();
+  }).catch(() => {});
+}
+
+// Linhas do menu: {cap} título, {r} opção, {pasta} setor que abre e fecha
+function montarMenu(termo) {
+  const palavras = semAcento(termo).split(/\s+/).filter(Boolean);
+  const bate = texto => { const t = semAcento(texto); return palavras.every(p => t.includes(p)); };
+  const linhasMenu = [];
+  let grupo = "";
+  for (const f of familias) {
+    const chave = "fam:" + f.familia;
+    const cods = modo === "p" ? [] : f.codigos.filter(c => porCodigo.has(c)).map(c => porCodigo.get(c));
+    if (modo === "p" ? !porCodigo.has(chave) : !cods.length) continue;
+    const nomeBate = bate(`${f.nome} ${f.busca}`);
+    const codsBatem = cods.filter(r => bate(r.cod_residuo + " " + r.descricao));
+    if (palavras.length && !nomeBate && !codsBatem.length) continue;
+    if (f.grupo !== grupo) { grupo = f.grupo; linhasMenu.push({ cap: grupo }); }
+    // Achou só pelo código: já abre, mostrando os códigos que batem
+    const peloCodigo = palavras.length > 0 && !nomeBate;
+    const aberto = peloCodigo || expandidos.has(chave);
+    // A soma só vale para ofertas: uma empresa pode aparecer em vários códigos
+    const n = modo === "p" ? porCodigo.get(chave).n : modo === "g" ? cods.reduce((t, r) => t + r.n, 0) : null;
+    linhasMenu.push({ r: { cod_residuo: chave, descricao: f.nome, n }, chave, aberto, cods: cods.length });
+    if (aberto) for (const r of peloCodigo ? codsBatem : cods) linhasMenu.push({ r, filho: true });
+  }
+  if (modo === "p") return linhasMenu;
+  const capitulos = new Map();
+  for (const r of porCodigo.values()) {
+    if (familiaDoCodigo.has(r.cod_residuo) || (palavras.length && !bate(r.cod_residuo + " " + r.descricao))) continue;
+    const c = r.cod_residuo.slice(0, 2);
+    if (!capitulos.has(c)) capitulos.set(c, []);
+    capitulos.get(c).push(r);
+  }
+  if (capitulos.size) linhasMenu.push({ cap: "Outros resíduos, por setor de origem" });
+  for (const [c, itens] of [...capitulos].sort()) {
+    const chave = "cap:" + c, aberto = palavras.length > 0 || expandidos.has(chave);
+    linhasMenu.push({ pasta: CAPITULOS[c] || "Outros", chave, aberto, cods: itens.length });
+    if (aberto) itens.forEach(r => linhasMenu.push({ r, filho: true }));
+  }
+  return linhasMenu;
+}
+
+function desenharResiduos() {
+  const mostrarTudo = filtros.cod_residuo && entrada.value === rotuloResiduo;
+  const linhasMenu = montarMenu(mostrarTudo ? "" : entrada.value.trim());
+  visiveis = linhasMenu.filter(l => !l.cap);
+  const unidade = { g: "resíduos ofertados", r: "recuperadores", p: "indústrias", t: "transportadoras" }[modo];
+  const seta = l => `<span class="btn btn-ghost btn-xs font-normal" data-alterna>${plural(l.cods, "código", "códigos")} ${l.aberto ? "▾" : "▸"}</span>`;
+  let i = -1;
+  caixa.innerHTML = linhasMenu.map(l => {
+    if (l.cap) return `<div class="menu-cap">${esc(l.cap)}</div>`;
+    i++;
+    const atributos = `role="option" id="res-${i}" data-i="${i}" aria-selected="${i === destacado}"`;
+    if (l.pasta) return `<div class="menu-op" ${atributos} data-alterna><span class="flex-1">${esc(l.pasta)}</span>${seta(l)}</div>`;
+    const r = l.r, escolhido = r.cod_residuo === filtros.cod_residuo ? " font-semibold text-primary" : "";
+    return `<div class="menu-op${l.filho ? " filho" : ""}" ${atributos}>
+      <span class="flex-1${escolhido}">${l.chave ? esc(r.descricao) : `<span class="cod">${esc(r.cod_residuo)}</span> ${esc(r.descricao)}`}</span>
+      ${l.cods ? seta(l) : ""}<span class="text-xs text-base-content/60 min-w-10 text-right" title="${unidade}">${num(r.n)}</span></div>`;
+  }).join("") || '<div class="px-3 py-3 text-sm text-base-content/70">Nenhum material com esse nome nos filtros atuais.</div>';
+  entrada.setAttribute("aria-activedescendant", destacado >= 0 ? "res-" + destacado : "");
+  caixa.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+}
+function alternarPasta(l, abrir = !l.aberto) {
+  if (!l?.chave || !l.cods) return;
+  if (abrir) expandidos.add(l.chave); else expandidos.delete(l.chave);
+  desenharResiduos();
+}
+function abrirLista() { caixa.hidden = false; entrada.setAttribute("aria-expanded", "true"); destacado = -1; desenharResiduos(); }
+function fecharLista() { caixa.hidden = true; entrada.setAttribute("aria-expanded", "false"); }
+function definirResiduo(cod, texto) {
+  filtros.cod_residuo = cod; rotuloResiduo = texto;
+  entrada.value = texto;
+  $("limpar-residuo").hidden = !cod;
+}
+function escolher(r) {
+  definirResiduo(r ? r.cod_residuo : "", r ? rotulo(r) : "");
+  fecharLista();
+  recarregar({ residuos: false });
+}
+const usar = l => l.r ? escolher(l.r) : alternarPasta(l);
+
+entrada.addEventListener("focus", () => { entrada.select(); abrirLista(); });
+entrada.addEventListener("input", () => { caixa.hidden = false; destacado = -1; desenharResiduos();
+  destacado = visiveis.findIndex(l => l.r); desenharResiduos(); });
+entrada.addEventListener("keydown", e => {
+  const atual = visiveis[destacado];
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); if (caixa.hidden) abrirLista();
+    destacado = Math.max(0, Math.min(visiveis.length - 1, destacado + (e.key === "ArrowDown" ? 1 : -1))); desenharResiduos();
+  } else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && atual?.chave && !caixa.hidden) {
+    e.preventDefault(); alternarPasta(atual, e.key === "ArrowRight");
+  } else if (e.key === "Enter") {
+    e.preventDefault(); if (atual) usar(atual); else if (!entrada.value.trim()) escolher(null);
+  } else if (e.key === "Escape") { fecharLista(); entrada.blur(); }
+});
+caixa.addEventListener("mousedown", e => {        // mousedown: antes do blur da entrada
+  e.preventDefault();
+  const op = e.target.closest("[data-i]"); if (!op) return;
+  const l = visiveis[op.dataset.i];
+  if (e.target.closest("[data-alterna]")) alternarPasta(l); else usar(l);
+});
+entrada.addEventListener("blur", () => {
+  fecharLista();
+  if (!entrada.value.trim() && filtros.cod_residuo) escolher(null);           // apagou o texto = todos
+  else entrada.value = rotuloResiduo;
+});
+$("limpar-residuo").onclick = () => escolher(null);
+
+fetch("/api/config").then(x => x.json()).then(c => { $("edicao").textContent = c.edicao_receita; });
+
+// Início e botão Voltar: modo e filtros vêm do endereço
+function abrirEndereco() {
+  lerEndereco(); mostrarFiltros();
+  trocarModo(modo, { historico: false });
+}
+const tabelaPronta = new Promise(ok => tabela.on("tableBuilt", ok));
+fetch("/api/familias").then(soOk).then(lista => {
+  familias = lista;
+  lista.forEach(f => f.codigos.forEach(c => familiaDoCodigo.set(c, f)));
+}).catch(() => {}).then(() => tabelaPronta).then(() => {
+  lerEndereco();
+  carregarMunicipios($("municipio"), "PR", "", "municipio");
+  abrirEndereco();
+});
+window.addEventListener("popstate", abrirEndereco);
+</script>
+</body>
+</html>

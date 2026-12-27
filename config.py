@@ -8,7 +8,7 @@ Estrutura de pastas criada automaticamente:
 
     dados/
       brutos/ibama/      CSVs baixados do portal de dados abertos do Ibama
-      brutos/receita/    ZIPs baixados do compartilhamento oficial da Receita
+      brutos/receita/<edição>/  ZIPs da Receita, uma pasta por edição mensal
       intermediarios/    CSVs filtrados (indústrias ativas + CNPJs do Ibama)
       saida/             banco SQLite final e planilha Excel de resumo
 """
@@ -21,15 +21,13 @@ RAIZ = Path(__file__).resolve().parent
 DADOS = Path(os.environ.get("BOLSA_DADOS", RAIZ / "dados"))
 
 BRUTOS_IBAMA = DADOS / "brutos" / "ibama"
-BRUTOS_RECEITA = DADOS / "brutos" / "receita"
 INTERMEDIARIOS = DADOS / "intermediarios"
 SAIDA = DADOS / "saida"
+APP_DADOS = DADOS / "app"      # o que o app grava: pedidos de contato, senha da equipe. FAÇA BACKUP.
 
 BANCO = SAIDA / "bolsa_residuos.sqlite"      # banco final usado pelo app
 PLANILHA = SAIDA / "bolsa_residuos_resumo.xlsx"
 
-for pasta in (BRUTOS_IBAMA, BRUTOS_RECEITA, INTERMEDIARIOS, SAIDA):
-    pasta.mkdir(parents=True, exist_ok=True)
 
 # ---------------------------------------------------------------------------
 # Ibama: Relatório Anual de Atividades Potencialmente Poluidoras (RAPP)
@@ -37,6 +35,10 @@ for pasta in (BRUTOS_IBAMA, BRUTOS_RECEITA, INTERMEDIARIOS, SAIDA):
 # Catálogo: https://dadosabertos.ibama.gov.br/dataset?q=residuos
 # ---------------------------------------------------------------------------
 IBAMA_URL = "https://dadosabertos.ibama.gov.br/dados/RAPP/{nome}/relatorio.csv"
+# Fora do ar desde 12/2026 (403): os dados migraram para o portal abaixo, sem
+# link direto. Ver as instruções no passo 1.
+IBAMA_PORTAL_NOVO = ("https://dados.gov.br/dados/organizacoes/visualizar/instituto-brasileiro-"
+                     "do-meio-ambiente-e-dos-recursos-naturais-renovaveis-ibama")
 IBAMA_CONJUNTOS = {
     "gerador": "residuoSolidosGerador",          # quem gera cada resíduo (oferta)
     "destinador": "residuoSolidosDestinador",    # quem recebe e trata (demanda)
@@ -52,11 +54,16 @@ IBAMA_CONJUNTOS = {
 # usuário = token do compartilhamento, senha vazia.
 # ---------------------------------------------------------------------------
 RECEITA_TOKEN = "gn672Ad4CF8N6TK"
-RECEITA_EDICAO = "2026-10"   # pasta mensal; troque para atualizar a base
+RECEITA_EDICAO = "2026-12"   # pasta mensal; troque para atualizar a base
+# Uma pasta por edição: trocar a edição nunca reaproveita ZIPs da anterior.
+BRUTOS_RECEITA = DADOS / "brutos" / "receita" / RECEITA_EDICAO
 RECEITA_URL = (
     "https://arquivos.receitafederal.gov.br/public.php/webdav/"
     f"Dados/Cadastros/CNPJ/{RECEITA_EDICAO}/"
 )
+for pasta in (BRUTOS_IBAMA, BRUTOS_RECEITA, INTERMEDIARIOS, SAIDA, APP_DADOS):
+    pasta.mkdir(parents=True, exist_ok=True)
+
 RECEITA_ARQUIVOS = (
     ["Cnaes.zip", "Municipios.zip", "Simples.zip"]   # Simples: identifica MEI
     + [f"Estabelecimentos{i}.zip" for i in range(10)]
@@ -176,6 +183,32 @@ CNAE_COMPRADOR = {
 CNAE_ELO = {
     "4687": "comércio atacadista de resíduos e sucatas",
 }
+
+# Demanda potencial (D18): o que cada classe compradora pode usar, em famílias
+# de pipeline/familias.py. Partiu do que os recuperadores com esse CNAE JÁ
+# recebem segundo o Ibama; o passo 10 grava essa evidência ao lado de cada
+# sugestão. Classe fora daqui (ex.: 1931, álcool) não gera demanda potencial.
+CNAE_FAMILIAS = {
+    "3831": ["aluminio", "nao_ferrosos", "sucata_mista", "ferrosos"],
+    "3832": ["plastico"],
+    "3839": ["papel", "plastico", "vidro", "borracha", "madeira"],
+    "2212": ["pneus", "borracha"],
+    "2320": ["pneus", "borracha", "escoria_aco"],
+    "1710": ["papel", "madeira"], "1721": ["papel"], "1722": ["papel"],
+    "2411": ["ferrosos", "sucata_mista"], "2412": ["ferrosos", "sucata_mista"],
+    "2421": ["ferrosos", "sucata_mista"], "2423": ["ferrosos", "sucata_mista"],
+    "2441": ["aluminio", "nao_ferrosos"],
+    "2451": ["ferrosos", "sucata_mista"],
+    "2452": ["nao_ferrosos", "aluminio", "cobre"],
+    "2311": ["vidro"], "2312": ["vidro"], "2319": ["vidro"],
+    "2222": ["plastico"], "2229": ["plastico"],
+    "2341": ["refratarios"],
+    "2342": ["madeira", "casca_madeira"],          # combustível do forno
+    "2012": ["organicos", "cinzas"], "2013": ["organicos", "cinzas"],
+    "1066": ["oleo_vegetal", "organicos"],
+    "1932": ["oleo_vegetal"],
+}
+POTENCIAL_KM = 100   # raio em que se contam os geradores perto de cada indústria
 
 CNAE_OPERADOR = {
     "3811": "coleta de resíduos não perigosos",

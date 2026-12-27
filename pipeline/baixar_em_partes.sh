@@ -2,10 +2,12 @@
 # Baixa um arquivo grande da Receita em N partes paralelas (requisições Range)
 # e junta no final. Útil para Estabelecimentos0.zip (~2,3 GB), que num único
 # download leva mais de meia hora.
-# Uso: bash pipeline/baixar_em_partes.sh Estabelecimentos0.zip 16
+# Uso (na raiz do projeto): bash pipeline/baixar_em_partes.sh Estabelecimentos0.zip 16
+# A edição e a pasta de destino vêm do config.py.
 set -u
 ARQ=$1; N=${2:-16}
-URL="https://arquivos.receitafederal.gov.br/public.php/webdav/Dados/Cadastros/CNPJ/2026-10/$ARQ"
+URL="$(python -c 'import config; print(config.RECEITA_URL, end="")')$ARQ"
+cd "$(python -c 'import config; print(config.BRUTOS_RECEITA.as_posix(), end="")')" || exit 1
 AUTH='gn672Ad4CF8N6TK:'
 T=$(curl -sS -I -u "$AUTH" "$URL" | tr -d '\r' | awk 'tolower($1)=="content-length:"{print $2}')
 C=$(( (T + N - 1) / N ))

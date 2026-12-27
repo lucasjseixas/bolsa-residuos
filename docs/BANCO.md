@@ -2,9 +2,9 @@
 
 Banco SQLite gerado pelo pipeline em `dados/saida/bolsa_residuos.sqlite`.
 O app (`app/servidor.py`) só **lê** este banco; quem escreve são os passos
-4 (todas as tabelas, recriadas do zero) e 5 (tabela `casamentos`).
+4 (recria tudo), 5 (`casamentos` e `familias`), 10 (`potenciais` e `distancias`) e 11 (`transporte_*`).
 
-Números de 12/11/2026: Ibama RAPP desde 2012, Receita edição 2026-10,
+Números de 26/12/2026: Ibama RAPP desde 2012, Receita edição 2026-12,
 recorte PR (ofertas) + PR, SP, SC e MS (compradores). As regras de negócio
 por trás de cada coluna estão em [DECISOES.md](../DECISOES.md).
 
@@ -22,15 +22,16 @@ flowchart LR
   subgraph "Camada bruta (passo 4)"
     DE[declaracoes]
     DS[destinacoes]
-    TR[transportadores]
+    TR[transportadores<br/>transportes]
     AR[armazenadores]
     EM[empresas]
   end
-  subgraph "Camada derivada (passos 4 e 5)"
+  subgraph "Camada derivada (passos 4, 5 e 10)"
     RE[residuos]
     OF[ofertas]
     DM[demandas]
     CA[casamentos]
+    PO[potenciais<br/>distancias]
   end
   I --> DE & DS & TR & AR
   R -->|passo 3 filtra| EM
@@ -39,6 +40,9 @@ flowchart LR
   DS --> DM
   DE & DS --> RE
   OF & DM --> CA
+  FA[familias.py] --> CA & PO
+  EM & OF --> PO
+  PO --> APP
   G -->|distância km| CA
   CA --> APP[App e planilhas<br/>passos 6, 7, 9]
   EM --> APP
@@ -66,6 +70,10 @@ erDiagram
   EMPRESAS ||--o{ DEMANDAS : "recebe (cnpj_destinador)"
   EMPRESAS ||--o| TRANSPORTADORES : "é elo"
   EMPRESAS ||--o| ARMAZENADORES : "é elo"
+  TRANSPORTADORES ||--o{ TRANSPORTES : "atendeu"
+  EMPRESAS ||--o{ POTENCIAIS : "poderia usar (CNAE)"
+  FAMILIAS ||--o{ POTENCIAIS : "material"
+  RESIDUOS ||--o| FAMILIAS : "pertence a"
 
   DECLARACOES }o--|| OFERTAS : "agregadas em"
   DESTINACOES }o--|| DEMANDAS : "agregadas em"
@@ -146,6 +154,27 @@ erDiagram
     int proximidade "3 município, 2 UF, 1 fora"
     real distancia_km
     int ja_atende
+    int equivalente "1 = outro código da mesma família"
+    text cod_comprador FK "código que o comprador recebe"
+  }
+  FAMILIAS {
+    text cod_residuo PK,FK
+    text familia
+    text nome
+  }
+  POTENCIAIS {
+    text cnpj PK,FK
+    text familia PK
+    text classe "CNAE que indica o uso"
+    int pela_principal
+    int evid_n "recuperadores do ramo que já recebem"
+    int evid_total
+    int n_geradores "até 100 km"
+  }
+  TRANSPORTES {
+    text cnpj_transportador PK,FK
+    text cnpj_cliente PK,FK
+    int ano_ultimo
   }
   TRANSPORTADORES {
     text cnpj PK,FK
@@ -161,8 +190,10 @@ erDiagram
 ```
 
 **Como ler o coração do modelo.** A tabela `casamentos` é uma associação
-N:N entre `ofertas` e `demandas`, sempre **pelo mesmo `cod_residuo`**: um
-gerador × resíduo recebe até 5 compradores sugeridos em cada ordem, e um
+N:N entre `ofertas` e `demandas`, ligando a oferta pelo
+`cod_residuo` e a demanda pelo **`cod_comprador`**. Os dois são iguais no código
+exato e diferentes no material equivalente (D17). Um gerador × resíduo recebe até
+5 compradores exatos e 3 equivalentes em cada ordem, e um
 comprador × resíduo pode ser sugerido a muitos geradores. Tudo o que o app
 mostra como "oportunidade" é uma linha de `casamentos` com a oferta e a
 demanda de cada lado.
@@ -176,8 +207,9 @@ demanda de cada lado.
 | `declaracoes` | 2.811.397 | gerador × resíduo × ano (× linha declarada) | Ibama, `residuoSolidosGerador` | Histórico de geração; base das `ofertas` |
 | `destinacoes` | 170.400 | destinador × gerador × resíduo × ano × operação | Ibama, `residuoSolidosDestinador` | Quem recebeu o quê, de quem e como tratou; base das `demandas`, do `destino_atual` e do `ja_atende` |
 | `transportadores` | 2.688 | CNPJ | Ibama, `residuoSolidosTransportador` | Elos de logística (D13) |
+| `transportes` | 59.282 | transportador × cliente | Ibama, `residuoSolidosTransportador` | Quem cada transportadora já atendeu (D19); o Ibama não diz o resíduo |
 | `armazenadores` | 1.419 | CNPJ | Ibama, `residuoSolidosArmazenador` | Elos de armazenagem (D13) |
-| `empresas` | 1.219.708 | estabelecimento (CNPJ 14 dígitos) | Receita (passo 3 filtra) | Cadastro, porte, tipo de pessoa, funções por CNAE e contatos já filtrados pela LGPD |
+| `empresas` | 1.236.507 | estabelecimento (CNPJ 14 dígitos) | Receita (passo 3 filtra) | Cadastro, porte, tipo de pessoa, funções por CNAE e contatos já filtrados pela LGPD |
 
 `empresas` não é o Brasil inteiro: guarda os estabelecimentos **ativos** das
 UFs do recorte com alguma função por CNAE, mais **todo CNPJ citado pelo
@@ -191,7 +223,19 @@ transportador encontra sua empresa.
 | `residuos` | 865 | `cod_residuo` | passo 4 | Catálogo: descrição mais frequente, perigoso, contagens |
 | `ofertas` | 835.099 | `cnpj` + `cod_residuo` | passo 4, de `declaracoes` + `destinacoes` | Último ano declarado, volume, média de 3 anos, destino atual, volume suspeito |
 | `demandas` | 32.009 | `cnpj_destinador` + `cod_residuo` | passo 4, de `destinacoes` | Se recupera (operação R), se é intermediário, operações, geradores atendidos |
-| `casamentos` | 275.936 | `cnpj_gerador` + `cod_residuo` + `cnpj_destinador` | passo 5 | Ofertas do recorte × recuperadores ativos do mesmo código, sem empresas baixadas na Receita, ordenados por km e por proximidade (D8, D9, D16) |
+| `casamentos` | 361.371 | `cnpj_gerador` + `cod_residuo` + `cnpj_destinador` | passo 5 | Ofertas do recorte × recuperadores ativos do mesmo código ou de código equivalente (D17), sem empresas baixadas na Receita, ordenados por km e por proximidade (D8, D9, D16) |
+
+| `familias` | 105 | `cod_residuo` | passo 5, de `pipeline/familias.py` | Códigos que são o mesmo material (D17) |
+| `potenciais` | 43.476 | `cnpj` + `familia` | passo 10 | Indústrias que poderiam usar o material, pelo CNAE; hipótese (D18) |
+| `distancias` | 24.267 | município da indústria × município do gerador | passo 10 | Pares a até 100 km |
+| `transporte_sugestoes` | 43.190 | `cnpj_gerador` + `perigoso` + `posicao` | passo 11 | Até 3 transportadoras por gerador, com lista própria para resíduo perigoso (D21) |
+| `transporte_perfil` | 2.430 | `cnpj` | passo 11 | Uma linha por transportadora: nome, local, se declara transporte, se tem CNAE de perigosos e se também recupera |
+| `transporte_alcance` | 7.472 | `cnpj` + `uf` + `municipio` | passo 11 | Municípios de recuperadores a até 50 km da base ou de um cliente |
+| `atendimentos` | 46.517 | `cnpj_transportador` + `cnpj_cliente` | passo 11 | Com quem cada transportadora trabalha: `declarado` = 1 (transporte declarado) ou 0 (provável, D25) |
+| `atendimento_residuos` | 47.342 | `cnpj_transportador` + `cnpj_cliente` + `cod_residuo` | passo 11 | Quais resíduos cada coletora declarou receber de cada gerador |
+| `transporte_lugares` | 19.353 | `cnpj` + `uf` + `chave` | passo 11 | Quantos clientes cada transportadora tem por município (busca pública) |
+| `municipios` | 5.571 | `uf` + `chave` | passo 11 | Nome com acento e coordenadas |
+| `transporte_destinos` | 1.353 | `cnpj_transportador` + `cnpj_destinador` | passo 11 | Para quem cada transportadora já mandou material |
 
 ### Colunas que carregam decisões
 
@@ -202,11 +246,16 @@ transportador encontra sua empresa.
 | `ofertas.qtd_t_ano_ultimo` | Vazio quando o resíduo foi declarado só em litros ou unidades | — |
 | `demandas.intermediario` | Só faz R12/R13: repassa, não recupera | D9 |
 | `casamentos.posicao` | Cópia de `posicao_km` ou `posicao_admin`, conforme `config.RANKING_PADRAO` | D8 |
+| `casamentos.equivalente`, `cod_comprador` | O comprador recebe outro código da mesma família | D17 |
 | `empresas.tipo_pessoa`, `prospectar` | MEI pelo Simples; empresário individual pela natureza 2135 | D3, D4 |
 | `empresas.telefone1`, `email`, `contato_omitido` | Contatos já filtrados; o motivo fica registrado | D2, D7 |
 | `empresas.cnae_*` | Funções estimadas pelo CNAE (camada potencial) | D6, D10, D12, D13 |
 
 ## 4. Fora do banco, mas parte do modelo
+
+`dados/app/pedidos.sqlite` guarda os pedidos "Tenho interesse" e é o **único** arquivo que
+o pipeline não consegue refazer: **precisa de backup**. Tem dados pessoais. Fica
+separado porque o passo 4 recria o banco principal do zero.
 
 | Arquivo | Usado por | Conteúdo |
 |---|---|---|
@@ -214,7 +263,7 @@ transportador encontra sua empresa.
 | `dados/intermediarios/contagem_cnae.csv` | passo 9 (aba Calibração) | Todos os estabelecimentos ativos por UF e classe CNAE: o denominador da taxa de declaração ao Ibama |
 | `dados/intermediarios/simples.csv` | passo 4 | Opção pelo MEI, por raiz de CNPJ |
 
-## 5. Integridade verificada (12/11/2026)
+## 5. Integridade verificada (26/12/2026)
 
 | Verificação | Resultado |
 |---|---|

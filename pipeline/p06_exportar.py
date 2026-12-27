@@ -64,11 +64,12 @@ def main():
                o.destinador_atual AS "Destino atual",
                d.razao_social AS "Recuperador sugerido", d.municipio AS "Município do recuperador",
                CASE d.intermediario WHEN 1 THEN 'Sim' ELSE 'Não' END AS "Intermediário (R12)",
+               CASE c.equivalente WHEN 1 THEN c.cod_comprador ELSE '' END AS "Material equivalente: recebe o código",
                c.proximidade AS Proximidade, c.distancia_km AS "Distância (km)" {contato}
         FROM ofertas o
         JOIN residuos r USING (cod_residuo)
         JOIN casamentos c ON c.cnpj_gerador = o.cnpj AND c.cod_residuo = o.cod_residuo AND c.posicao = 1
-        JOIN demandas d ON d.cnpj_destinador = c.cnpj_destinador AND d.cod_residuo = c.cod_residuo
+        JOIN demandas d ON d.cnpj_destinador = c.cnpj_destinador AND d.cod_residuo = c.cod_comprador
         {junta}
         WHERE o.destino_atual = 'disposicao' AND o.volume_suspeito = 0
           AND o.ano_ultimo >= {ANO_CORTE}

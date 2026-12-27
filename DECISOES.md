@@ -339,7 +339,253 @@ sem sugestões (filtro com lista vazia virava seleção de colunas).
 
 ---
 
+## D17. Famílias de materiais: compradores de código equivalente (2026-12-26)
+
+**O que:** `pipeline/familias.py` agrupa códigos que são o mesmo material. O
+passo 5 passou a sugerir também quem recebe **outro código da mesma família**:
+até 3 por oferta, com `casamentos.equivalente = 1` e `cod_comprador` = o código
+que ele recebe. Na coluna `posicao` eles vêm **sempre depois** dos até 5 do
+código exato, então nenhuma sugestão antiga mudou de lugar. A tela mostra a
+etiqueta "material equivalente" e tem o filtro "Só o mesmo código".
+
+**Por quê:** quase toda oferta já tinha comprador (98%), mas muitas vezes longe.
+O código diz a origem do resíduo, não o material: 150107 e 200102 são vidro.
+Exemplo: ofertas de 150107 com comprador a até 50 km passaram de 5 para 56.
+
+**Regras:** nunca misturar perigoso com não perigoso (o passo 5 recusa); códigos
+"não especificados" (final 99) ficam fora; na dúvida, fora. Equivalente não é
+idêntico: polímero, cor do vidro ou liga podem não servir, confirme.
+
+**Limite:** as famílias foram montadas pela descrição dos códigos e ainda **não
+foram revisadas por alguém da área ambiental**. A demo do passo 7 continua só com
+o código exato.
+
+## D18. Demanda potencial pelo CNAE, separada dos casamentos (2026-12-26)
+
+**O que:** o passo 10 lista indústrias ativas de PR, SP, SC e MS cujo CNAE costuma
+usar um material (`config.CNAE_FAMILIAS`), que não declararam ao Ibama recebê-lo
+e que têm gerador do PR com ele a até 100 km. Modo "Quem poderia usar".
+
+**Regras:** é hipótese (nível B da D1) e **nunca entra em `casamentos`**. MEI fica
+fora (D4) e os contatos seguem a D2 e a D3. Cada linha mostra a evidência: quantos
+dos recuperadores do Ibama com aquele CNAE já recebem o material. A tela abre só
+com a atividade **principal**, porque CNAE secundário infla a lista (D10).
+
+**Limite:** ter o CNAE não diz que a empresa aceita resíduo, nem que tem licença.
+
+## D19. Tela de transportadoras, sem cadastro próprio (2026-12-26)
+
+**O que:** modo "Transportadoras", com as ativas no Ibama e na Receita que têm base
+no PR ou atenderam gerador do PR desde 2021. Filtros: município atendido, resíduo,
+estado e nome. A tabela `transportes` guarda quem cada uma atendeu.
+
+**Limite:** o Ibama não informa **o que** foi transportado. O filtro por resíduo
+mostra quem atendeu geradores daquele resíduo, e a tela avisa. Pedido de Lucas:
+sem cadastro próprio de transportadora.
+
+## D20. Fontes: Ibama manual, Receita por edição; o que ficou de fora (2026-12-26)
+
+- **Ibama:** o download direto saiu do ar (403, migração para o dados.gov.br). O
+  passo 1 confere os arquivos locais e explica o download manual.
+- **Receita:** uma pasta por edição; o passo 3 refaz os parciais quando ela muda; o
+  passo 4 só troca o banco no fim, sem perder o anterior se falhar.
+- **Validação de documentos (CTF/APP):** fora do escopo, a lista de documentos não
+  existe. Decisão de Lucas.
+- **MTR Nacional:** depende da API do MMA, liberada só mediante solicitação.
+- **Painel SINIR por município:** possível sem API (planilhas abertas em
+  dados.mma.gov.br/dataset/sinir), mas não feito: não é por empresa.
+
+## D21. Transportadoras: sugestão, não casamento (2026-12-26)
+
+**O que:** o passo 11 sugere até 3 transportadoras por gerador: quem já o atende,
+depois quem já atende o município, depois quem atende a até 50 km. Aparecem na
+linha aberta do gerador ("Quem pode transportar até ...") e na planilha do passo 9.
+
+**Por quê "sugestão":** o Ibama diz quem atendeu quem, não qual resíduo. O sinal é a
+proximidade com clientes antigos: num teste aproximado, 72% dos clientes novos de
+2024-25 ficavam a até 50 km de um cliente anterior da mesma transportadora.
+
+**Resíduo perigoso:** fora quem já atende o gerador, vem antes quem tem CNAE de
+coleta, tratamento ou transporte de perigosos. **CNAE não prova licença**; a tela avisa.
+
+**Etiquetas:** "atende perto do comprador" (base ou cliente a até 50 km dele) e
+"também recupera resíduos" (a mesma empresa pode querer o material para ela).
+
+**Código:** `pipeline/p11_transporte.py`; `/api/oportunidades/transporte`.
+
+## D22. Menu por material (2026-12-26)
+
+**O que:** o menu agrupa os materiais (Metais, Madeira...), com os códigos recolhidos
+dentro de cada um. Códigos sem família ficam no fim, por setor de origem. A busca
+aceita palavras comuns ("papelão", "óleo de cozinha"). Pedido de Lucas.
+
+**Corrigido junto:** a contagem do menu em "Quem tem o resíduo" somava pares oferta x
+comprador; agora conta ofertas, como a tabela.
+
+**Código:** `GRUPOS` e `SINONIMOS` em `pipeline/familias.py`; `montarMenu` no `index.html`.
+
+## D23. Tailwind + daisyUI; fim da tela `/lista` (2026-12-26)
+
+**O que:** visual padronizado com daisyUI 5, temas padrão. Outros temas ficam para
+depois. Decisão de Lucas. FlyonUI foi descartado: sem versão nova desde 09/2025.
+
+**Como:** o CSS gerado é versionado, para o app rodar sem Node. A tabela continua no
+Tabulator, com as cores do tema.
+
+**`/lista`:** aposentada, com as rotas que só ela usava; o endereço redireciona para a
+tela principal. O arquivo virou `pipeline/demo.html`, molde da demo offline, que
+**mantém o visual antigo**.
+
+## D24. Tema claro/escuro e revisão de usabilidade (IHC) (2026-12-26)
+
+**Tema:** botão no topo. Claro e escuro são os do daisyUI; no escuro, só a cor
+principal foi um pouco fechada, porque a original não atingia o contraste mínimo.
+Sem escolha, segue o sistema; a escolha fica guardada no navegador.
+
+**Usabilidade:** partiu de uma auditoria (axe-core, WCAG 2.2 AA, teclado, celular):
+
+| Princípio | O que mudou |
+|---|---|
+| Estado visível | "Carregando…", filtros ativos como etiquetas, faixa de erro |
+| Controle e liberdade | Modo e filtros no endereço: Voltar desfaz, link pode ser enviado |
+| Linguagem do usuário | "mesmo município" em vez de "0 km"; glossário no fim da página |
+| Recuperar de erros | "Tentar de novo" na falha; "Limpar filtros" na lista vazia |
+| Eficiência | Copiar CNPJ, telefone e e-mail; telefone e e-mail clicáveis |
+| Acessibilidade | Linhas abrem pelo teclado; ← → trocam de aba; contraste e papéis ARIA |
+| Celular | Filtros recolhidos; cada linha vira cartão, sem rolagem lateral |
+
+**Limites:** auditoria automática não substitui **teste com usuários**, que ainda não
+foi feito. No celular não dá para reordenar a lista (o cabeçalho some).
+
+## D25. Transporte provável: quem recebe do gerador e faz coleta (2026-12-26)
+
+**Problema:** a Palmeira Ambiental aparecia com 1 cliente. O arquivo bruto do Ibama tem
+mesmo uma única linha dela como transportadora. É subdeclaração, não erro do
+pipeline: das 129 empresas com CNAE de coleta que recebem resíduo do PR, 91 não
+declaram transporte nenhum.
+
+**O que:** quem **recebe** resíduo de um gerador e tem CNAE de coleta (3811/3812) entra
+como transportadora **provável** dele. A tela separa "declarado" de "provável" e
+mostra também para quem a empresa já mandou material. A Palmeira passou a 50 geradores
+(1 declarado, 49 prováveis) e 8 destinos; a aba, de 218 para 306 empresas.
+
+**Quanto confiar:** entre as que têm CNAE de coleta e de carga e declaram transporte
+com regularidade, cerca de 40% do que receberam foi levado por elas mesmas. Por isso o
+provável pesa 0,4 na ordenação e nunca é mostrado como fato. Quem fecha essa lacuna é o
+MTR (por viagem) ou a lista de clientes da própria empresa.
+
+**Ajusta a D19 e a D21:** os níveis da sugestão passaram de 3 para 4.
+**Código:** `pipeline/p11_transporte.py`, tabela `atendimentos`.
+
+## D26. Menos opções na tela e busca por nome (2026-12-26)
+
+**O que:** saíram "Só compradores novos" e "Só o mesmo código" (pedido de Lucas). As duas
+informações continuam como etiquetas ("já compra deste gerador", "material
+equivalente"): o sistema informa, a pessoa não precisa configurar. Sem o primeiro
+filtro, a lista passa a incluir quem já negocia (41.694 → 41.748 resíduos).
+
+**Busca por nome** à vista nas quatro abas: cada palavra digitada vale como começo de
+palavra, sem acento ("pal" acha Palmeira, não "municipal"). Aceita CNPJ. Os títulos
+do menu de materiais ganharam destaque.
+
+**Listas com busca:** município (gerador e comprador) e "Como reaproveita" aceitam
+digitar ou escolher (`comBusca` no `index.html`). Porte e estado, com até 7 opções,
+continuam listas simples.
+
+**Resíduos do gerador à vista:** clicar num gerador, em qualquer aba, abre a ficha com
+tudo o que ele declara, o destino e quantos compradores há (com atalho para eles).
+Vindo de uma transportadora, destaca o que ela já declarou receber dele. Pedido de Lucas. Gerador com CNPJ inativo na Receita (57 na aba
+de transportadoras) continua no histórico, com etiqueta, por último e sem compradores (D16).
+
+## D27. Primeiro público: as próprias empresas (2026-12-26)
+
+**Decisão de Lucas:** quem vai usar primeiro são as empresas, não só o time comercial.
+
+**Consequência:** a D28. Falta publicar num servidor de produção com HTTPS (hoje é o de
+desenvolvimento do Flask).
+
+## D28. Página pública por pergunta e "Tenho interesse" (2026-12-26)
+
+**Decisão de Lucas:** três entradas (tenho, compro, transporto resíduo) e contato só
+por meio de "Tenho interesse".
+
+**Como:**
+- `/` responde numa página só. Quem tem resíduo também pode digitar o próprio CNPJ e
+  ver o que declarou.
+- Público vê nome, cidade, distância e o porquê. **Telefone, e-mail e CNPJ não saem do
+  servidor**; cada empresa vai com um código opaco. Pessoa física aparece como "Empresa
+  individual" (o nome antigo de MEI traz o CPF).
+- No máximo 50 empresas por lista, para a base não ser copiada inteira.
+- O pedido fica em `dados/app/pedidos.sqlite` e aparece em `/equipe`, com o contato dos
+  dois lados. Pede aceite (LGPD) e pode ser apagado.
+- As quatro listas foram para `/listas`, com senha. Rota nova nasce fechada: só é
+  pública a que estiver em `PUBLICO` (`app/equipe.py`).
+- "Corrigir ou retirar dados da minha empresa" usa o mesmo caminho.
+
+**Limites:** o nome da empresa é público, então dá para procurá-la por fora. **Não há
+aviso por e-mail**: a equipe precisa abrir `/equipe`. A senha é uma só para todos.
+
+## D29. Nomes mascarados e leitura mais fácil (2026-12-26)
+
+**Máscara (ideia de Lucas):** na página pública, só a 1ª empresa de cada seção aparece com
+nome; as outras saem como "Recicladora ▒▒▒, Curitiba/PR, 98 km" e o nome vem com o
+pedido. É feita **no servidor**: o nome não é enviado, e o borrão cobre uma frase fixa, então
+mexer no CSS não revela nada. Junto:
+- volume e número de clientes vão em faixas, porque o valor exato é público no Ibama e
+  permitiria achar a empresa;
+- o código de cada empresa muda a cada busca, para não dar para cruzar buscas;
+- 120 buscas a cada 10 minutos por endereço.
+
+**Limite:** variando material e cidade, a 1ª de cada busca ainda aparece; e numa cidade com
+uma só recicladora dá para deduzir. A máscara dificulta, não torna secreto: a fonte é pública.
+
+**Leitura:** linhas divisórias e listras visíveis, títulos de coluna maiores e em negrito,
+faixa de título em cada seção, rosa do daisyUI no mouse. O tema escuro ganhou mais
+distância entre fundo, cartão e título (continua o do daisyUI, com tons ajustados).
+
+## D30. Apresentação na página inicial (2026-12-26)
+
+A busca continua no alto; embaixo entram números, como funciona, materiais, mapa e dúvidas.
+Some quando há resultado, para não disputar atenção.
+
+- **Números reais**, com os mesmos filtros da busca (`/api/publico/resumo`): sobem até o
+  valor uma vez, quando aparecem. Quem pede menos animação no sistema vê o valor direto.
+- **Mapa por região**, nunca por cidade: são as 6 regiões intermediárias do IBGE
+  (`pipeline/mapa_pr.py`). Menos de 5 recicladoras aparece como "menos de 5": Guarapuava
+  tem uma só, e o número diria quem é.
+- **"Mais presente aqui"** compara a região com a média do estado. Os materiais mais comuns
+  são os mesmos em todas as regiões, então a lista simples não informava nada.
+- **Fotos** entram só pondo o arquivo em `app/static/fotos` (`docs/FOTOS.md`). Sem foto,
+  aparece o ícone (Tabler, licença MIT, em `app/static/icones.svg`).
+
+## D31. Serviço pago de ligação (2026-12-26)
+
+Definido por Lucas: a Bolsa não é grátis; funciona como ligação entre transportadoras e quem
+gera ou usa resíduo. A página diz que buscar é grátis, que o contato é pago e que enviar o
+pedido não gera cobrança. O projeto ainda não tem assinatura (quem responde por ele).
+
+## D32. Identidade visual da página pública (2026-12-26)
+
+O daisyUI de fábrica deixava a página genérica. Inspiração (composição, não cópia): topo com
+foto do Vanilla Steel, paleta sóbria com um só destaque do Resourcify.
+
+- Creme, verde quase preto e **laranja de segurança** só no que importa. Fonte Archivo
+  (licença OFL), guardada em `app/static/fontes`. Tudo em `.vitrine`, no `frontend/app.css`.
+- **Mapa em mosaico de hexágonos**, desenhado por `pipeline/mapa_pr.py`.
+- **Blocos deslizam da lateral** uma vez, ao rolar a página. Sem biblioteca, e desligado para
+  quem pede menos movimento no sistema.
+- As telas da equipe (`/equipe`, `/listas`) continuam no daisyUI padrão.
+- **Nome da empresa passa a ser o da Receita**: o do Ibama é antigo, e 69 empresas LTDA
+  apareciam com o nome da pessoa que era a firma antes.
+
+---
+
 ## Em aberto
+- **Preço:** quem paga (transportadora, gerador ou usuário), quanto e quando.
+- **Assinatura** do projeto e contato direto no rodapé.
+- **Aviso de pedido novo** (e-mail ou WhatsApp) e texto de privacidade revisado.
+- **Testar com 3 a 5 usuários reais** (tarefas curtas, sem ajuda).
+- **Revisar `familias.py` e `CNAE_FAMILIAS`** com alguém da área ambiental.
 - **Planilhas antigas** `Mercado_Bolsa_Residuos_*.xlsx`: feitas fora do
   pipeline, com links de WhatsApp e contatos pessoais. Substituídas pelo
   passo 9. O OneDrive deste PC está offline, então os arquivos não estão

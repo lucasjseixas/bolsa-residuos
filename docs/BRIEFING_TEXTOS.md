@@ -58,7 +58,7 @@ Quem perde volume é o aterro ou incinerador, que não é público-alvo.
 | Fonte | O que traz |
 |---|---|
 | **Ibama, RAPP** (Relatório Anual de Atividades Potencialmente Poluidoras) | Quem gera cada resíduo e quanto; quem recebe; como trata |
-| **Receita Federal, CNPJ** (edição 2026-10) | Se a empresa está ativa, atividade (CNAE), porte, endereço, telefone, e-mail; se é MEI |
+| **Receita Federal, CNPJ** (edição 2026-12) | Se a empresa está ativa, atividade (CNAE), porte, endereço, telefone, e-mail; se é MEI |
 
 As duas se ligam pelo **CNPJ**. 100% dos CNPJs do Ibama no recorte foram
 encontrados na Receita.
